@@ -1,3 +1,4 @@
+import { Soundscape } from './audio/Soundscape.js';
 import { GameLoop } from './core/gameLoop.js';
 import { GAME_STATES, GameStateMachine } from './core/stateMachine.js';
 import { CanvasViewport, LOGICAL_WIDTH } from './core/viewport.js';
@@ -68,8 +69,16 @@ class FrescoMetronomeApp {
       viewportEl,
       frameEls,
     });
+    this.soundscape = new Soundscape();
     this.backgroundRenderer = new BackgroundRenderer();
-    this.metronome = new Metronome({ bpm: 80 });
+    this.metronome = new Metronome({
+      bpm: 80,
+      onBeat: (ev) => {
+        if (this.stateMachine && this.stateMachine.state === GAME_STATES.PLAYING) {
+          this.soundscape.playMetronomeTick(ev.isAccent, ev.bpm);
+        }
+      },
+    });
     this.railNetwork = this._createPreviewRailNetwork();
     this.nodes = this._createPreviewNodes(this.railNetwork);
     this.platforms = this._createPreviewPlatforms();
@@ -117,10 +126,15 @@ class FrescoMetronomeApp {
         this.plasterSystem.getSpeedMultiplier(railId, node),
       onNodeMoved: (node, moveInfo) => {
         this.plasterSystem.onNodeMoved(node, moveInfo, this.railNetwork);
+        this.soundscape.notifySlideMotion(
+          moveInfo.distance,
+          this.plasterSystem.getSaturation(moveInfo.toRailId)
+        );
         this.chargeHazard.recordNodeMove(node, moveInfo, this.railNetwork);
         const violation = this.chargeHazard.evaluate(this.railNetwork, this.nodes);
         if (violation) {
           this.slideController.clearInputState();
+          this.soundscape.playShatterFail('shortCircuit');
         }
       },
     });
@@ -171,6 +185,7 @@ class FrescoMetronomeApp {
    */
   destroy() {
     this.slideController.clearInputState();
+    this.soundscape.destroy();
     this.gameLoop.destroy();
     this.viewport.destroy();
     this.canvas.removeEventListener('pointerdown', this._boundPointerDown);
@@ -348,24 +363,43 @@ class FrescoMetronomeApp {
         },
         onExit: () => {
           this.slideController.clearInputState();
+          this.soundscape.silenceContinuous();
         },
         onUpdate: (dt) => {
           if (!this.chargeHazard.isDischarging() && !this.plasterSystem.isOverwhelming()) {
             this.session.playTime += dt;
             this.metronome.update(dt);
             this.slideController.update(dt);
+
+            const prevLocked = this.platforms.map((p) => p.isLockedInSync);
+            const prevMatched = this.platforms.map((p) => p.isFreqMatched);
             for (const platform of this.platforms) {
               platform.update(dt, this.nodes, this.metronome);
             }
             this._updateNodeResonance();
+            this._emitPlatformAudioEvents(prevLocked, prevMatched);
+
+            const wasOverwhelmed = this.plasterSystem.isOverwhelmed();
             this.plasterSystem.update(dt, this.railNetwork, this.nodes);
-            if (this.plasterSystem.isOverwhelming()) {
+            if (!wasOverwhelmed && this.plasterSystem.isOverwhelmed()) {
               this.slideController.clearInputState();
+              this.soundscape.playShatterFail('plasterOverwhelm');
             }
           } else if (this.plasterSystem.isOverwhelming()) {
             this.plasterSystem.update(dt, this.railNetwork, this.nodes);
           }
+
+          const wasDischarging = this.chargeHazard.isDischarging();
           this.chargeHazard.update(dt, this.railNetwork, this.nodes);
+          if (!wasDischarging && this.chargeHazard.isDischarging()) {
+            this.soundscape.playShatterFail('shortCircuit');
+          }
+
+          let maxWarn = 0;
+          for (const arc of this.chargeHazard.warningArcs) {
+            if (arc.severity > maxWarn) maxWarn = arc.severity;
+          }
+          this.soundscape.update(dt, maxWarn);
         },
         onRender: (ctx) => {
           renderPlayingStage(ctx, {
@@ -410,6 +444,9 @@ class FrescoMetronomeApp {
         },
       },
       [GAME_STATES.LEVEL_CLEAR]: {
+        onEnter: () => {
+          this.soundscape.playLevelClear();
+        },
         onRender: (ctx) => {
           renderPlayingStage(ctx, {
             elapsed: this._uiElapsed,
@@ -467,6 +504,25 @@ class FrescoMetronomeApp {
     };
   }
 
+  _emitPlatformAudioEvents(prevLocked, prevMatched) {
+    let newlyLocked = false;
+    let newlyMatched = false;
+    let lockedCount = 0;
+
+    for (let i = 0; i < this.platforms.length; i += 1) {
+      const p = this.platforms[i];
+      if (p.isLockedInSync) lockedCount += 1;
+      if (!prevLocked[i] && p.isLockedInSync) newlyLocked = true;
+      if (!prevMatched[i] && p.isFreqMatched) newlyMatched = true;
+    }
+
+    if (newlyLocked) {
+      this.soundscape.playPlatformLockChime(lockedCount, this.platforms.length);
+    } else if (newlyMatched) {
+      this.soundscape.playFreqMatchChime();
+    }
+  }
+
   _getButtonsForState(state) {
     const cx = LOGICAL_WIDTH * 0.5;
     switch (state) {
@@ -498,6 +554,16 @@ class FrescoMetronomeApp {
         ];
       case GAME_STATES.PLAYING:
         return [
+          {
+            id: 'toggle-sound',
+            x: 878,
+            y: 44,
+            w: 78,
+            h: 36,
+            label: this.soundscape.muted ? 'MUTED' : 'SFX ON',
+            variant: 'secondary',
+            onClick: () => this.soundscape.toggleMute(),
+          },
           {
             id: 'restart-playing',
             x: 966,
@@ -630,6 +696,7 @@ class FrescoMetronomeApp {
   }
 
   _handlePointerDown(event) {
+    this.soundscape.unlock();
     this._pointer = this.viewport.screenToLogical(event.clientX, event.clientY);
     const grabbedNode = this.slideController.handlePointerDown(event);
     this._suppressNextClick = grabbedNode;
@@ -708,7 +775,14 @@ class FrescoMetronomeApp {
   }
 
   _handleKeyDown(event) {
+    this.soundscape.unlock();
     const state = this.stateMachine.state;
+
+    if (!event.repeat && event.code === 'KeyM') {
+      event.preventDefault();
+      this.soundscape.toggleMute();
+      return;
+    }
 
     if (state === GAME_STATES.PLAYING && this.slideController.handleKeyDown(event)) {
       return;

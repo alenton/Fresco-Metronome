@@ -471,7 +471,7 @@ export function renderPlayingStage(
 
   drawFooterPlate(
     ctx,
-    'DRAG OR WASD / ARROWS TO SLIDE   ·   TAB / 1-6: SELECT   ·   P: PAUSE   ·   R: RESTART'
+    'DRAG OR WASD / ARROWS: SLIDE   ·   TAB / 1-6: SELECT   ·   M: MUTE   ·   P: PAUSE   ·   R: RESTART'
   );
 
   for (const button of buttons) {

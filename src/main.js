@@ -14,6 +14,7 @@ import {
   renderTitleScreen,
 } from './render/stageRenderer.js';
 import { ChargeHazardSystem } from './systems/chargeHazard.js';
+import { Metronome } from './systems/Metronome.js';
 
 const LEVEL_INTRO_DURATION = 1.8;
 
@@ -66,6 +67,7 @@ class FrescoMetronomeApp {
       frameEls,
     });
     this.backgroundRenderer = new BackgroundRenderer();
+    this.metronome = new Metronome({ bpm: 80 });
     this.railNetwork = this._createPreviewRailNetwork();
     this.nodes = this._createPreviewNodes(this.railNetwork);
 
@@ -224,6 +226,9 @@ class FrescoMetronomeApp {
         onEnter: ({ payload }) => {
           this.session.playTime = 0;
           this.session.failureReason = '';
+          if (this.metronome) {
+            this.metronome.reset();
+          }
           if (this.chargeHazard) {
             this.chargeHazard.reset();
           }
@@ -278,6 +283,7 @@ class FrescoMetronomeApp {
         onUpdate: (dt) => {
           if (!this.chargeHazard.isDischarging()) {
             this.session.playTime += dt;
+            this.metronome.update(dt);
             this.slideController.update(dt);
           }
           this.chargeHazard.update(dt, this.railNetwork, this.nodes);
@@ -292,6 +298,7 @@ class FrescoMetronomeApp {
             buttons: this._getButtonsForState(GAME_STATES.PLAYING),
             hoveredButtonId: this._hoveredButtonId,
             backgroundRenderer: this.backgroundRenderer,
+            metronome: this.metronome,
             railNetwork: this.railNetwork,
             nodes: this.nodes,
             chargeHazard: this.chargeHazard,
@@ -309,6 +316,7 @@ class FrescoMetronomeApp {
             buttons: [],
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
+            metronome: this.metronome,
             railNetwork: this.railNetwork,
             nodes: this.nodes,
             chargeHazard: this.chargeHazard,
@@ -331,6 +339,7 @@ class FrescoMetronomeApp {
             buttons: [],
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
+            metronome: this.metronome,
             railNetwork: this.railNetwork,
             nodes: this.nodes,
             chargeHazard: this.chargeHazard,
@@ -359,6 +368,7 @@ class FrescoMetronomeApp {
             buttons: [],
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
+            metronome: this.metronome,
             railNetwork: this.railNetwork,
             nodes: this.nodes,
             chargeHazard: this.chargeHazard,

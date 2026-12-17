@@ -357,6 +357,7 @@ export function renderPlayingStage(
     buttons,
     hoveredButtonId,
     backgroundRenderer = null,
+    metronome = null,
     railNetwork = null,
     nodes = [],
     chargeHazard = null,
@@ -370,6 +371,10 @@ export function renderPlayingStage(
   }
 
   drawAtelierBackdrop(ctx, elapsed, { dpr, backgroundRenderer });
+
+  if (metronome) {
+    metronome.render(ctx);
+  }
 
   if (railNetwork) {
     railNetwork.render(ctx);

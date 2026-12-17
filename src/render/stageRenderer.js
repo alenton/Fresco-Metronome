@@ -813,7 +813,7 @@ export function renderPlayingStage(
   }
 
   if (railNetwork) {
-    railNetwork.render(ctx);
+    railNetwork.render(ctx, dpr);
   }
 
   if (plasterSystem && railNetwork) {

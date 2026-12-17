@@ -1,3 +1,5 @@
+import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../core/viewport.js';
+
 export const RAIL_ORIENTATION = Object.freeze({
   HORIZONTAL: 'horizontal',
   VERTICAL: 'vertical',
@@ -724,6 +726,10 @@ export class RailNetwork {
     this.segments = [];
     this.segmentMap = new Map();
     this.adjacency = new Map();
+    this._orderedSegments = [];
+    this._hasSwitchGates = false;
+    this._renderCache = null;
+    this._renderCacheScale = 0;
 
     for (const segSpec of segments) {
       this.addSegment(segSpec);
@@ -733,6 +739,14 @@ export class RailNetwork {
       this.buildAutoJunctions();
     }
     this.rebuildTopology();
+  }
+
+  /**
+   * Invalidates any cached offscreen rendering of the static rail geometry.
+   */
+  invalidateCache() {
+    this._renderCache = null;
+    this._renderCacheScale = 0;
   }
 
   /**
@@ -748,6 +762,7 @@ export class RailNetwork {
     this.segments.push(segment);
     this.segmentMap.set(segment.id, segment);
     this.adjacency.set(segment.id, new Set(segment.connectedIds));
+    this.invalidateCache();
     return segment;
   }
 
@@ -883,6 +898,10 @@ export class RailNetwork {
         }
       }
     }
+
+    this._orderedSegments = [...linearRails, ...junctions];
+    this._hasSwitchGates = junctions.some((j) => j.isSwitchGate);
+    this.invalidateCache();
   }
 
   /**
@@ -963,21 +982,54 @@ export class RailNetwork {
   }
 
   /**
-   * Renders the entire interconnected rail network using four layered passes so
-   * horizontal, vertical, and junction tracks fuse cleanly.
+   * Renders the entire interconnected rail network using five layered passes,
+   * caching static geometry offscreen for lightweight 60 FPS frame budgets.
    * @param {CanvasRenderingContext2D} ctx
+   * @param {number} [dpr]
    */
-  render(ctx) {
+  render(ctx, dpr = 1) {
     if (this.segments.length === 0) {
       return;
     }
 
-    const linearRails = this.segments.filter(
-      (s) => s.type === RAIL_ORIENTATION.HORIZONTAL || s.type === RAIL_ORIENTATION.VERTICAL
-    );
-    const junctions = this.getSegmentsByType(RAIL_ORIENTATION.JUNCTION);
-    const ordered = [...linearRails, ...junctions];
+    const ordered = this._orderedSegments.length > 0 ? this._orderedSegments : this.segments;
+    if (!this._hasSwitchGates && typeof ctx.drawImage === 'function') {
+      const targetScale = Math.min(2, Math.max(1, Math.ceil(dpr || 1)));
+      if (this._ensureRenderCache(targetScale, ordered)) {
+        ctx.drawImage(this._renderCache, 0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+        return;
+      }
+    }
 
+    this._renderOrderedPasses(ctx, ordered);
+  }
+
+  _ensureRenderCache(scale, ordered) {
+    if (this._renderCache && this._renderCacheScale === scale) {
+      return true;
+    }
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+      return false;
+    }
+    const cacheCanvas = document.createElement('canvas');
+    cacheCanvas.width = LOGICAL_WIDTH * scale;
+    cacheCanvas.height = LOGICAL_HEIGHT * scale;
+    const offCtx = cacheCanvas.getContext('2d');
+    if (!offCtx) {
+      return false;
+    }
+
+    offCtx.save();
+    offCtx.scale(scale, scale);
+    this._renderOrderedPasses(offCtx, ordered);
+    offCtx.restore();
+
+    this._renderCache = cacheCanvas;
+    this._renderCacheScale = scale;
+    return true;
+  }
+
+  _renderOrderedPasses(ctx, ordered) {
     for (const pass of ['shadow', 'brassOuter', 'grooveWall', 'groove', 'hardware']) {
       for (const segment of ordered) {
         segment.renderPass(ctx, pass);

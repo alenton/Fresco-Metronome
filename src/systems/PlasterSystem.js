@@ -449,18 +449,20 @@ export class PlasterSystem {
       }
     }
 
-    // 3. Dry stone fracture cracks forming inside the channel once saturation > 52%.
+    // 3. Dry stone fracture cracks forming inside the channel once saturation > 52% (batched per rail).
     if (sat > 0.52) {
       ctx.strokeStyle = `rgba(38, 30, 22, ${Math.min(0.92, (sat - 0.4) * 1.4).toFixed(3)})`;
       ctx.lineWidth = sat >= LOCK_THRESHOLD ? 1.7 : 1.2;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
+      let hasCracks = false;
+      ctx.beginPath();
       for (const crack of entry.crackMap) {
         if (sat < crack.threshold) {
           continue;
         }
-        ctx.beginPath();
+        hasCracks = true;
         for (let k = 0; k < crack.zigzag.length; k += 1) {
           const pt = crack.zigzag[k];
           const t = Math.min(0.98, Math.max(0.02, crack.tCenter + pt.tOffset));
@@ -472,6 +474,8 @@ export class PlasterSystem {
             ctx.lineTo(cx, cy);
           }
         }
+      }
+      if (hasCracks) {
         ctx.stroke();
       }
     }

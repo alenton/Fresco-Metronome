@@ -1,6 +1,7 @@
 import { GameLoop } from './core/gameLoop.js';
 import { GAME_STATES, GameStateMachine } from './core/stateMachine.js';
 import { CanvasViewport, LOGICAL_WIDTH } from './core/viewport.js';
+import { ChargedNode, NODE_CHARGE } from './entities/Node.js';
 import { RAIL_ORIENTATION, RailNetwork } from './entities/Rail.js';
 import { BackgroundRenderer } from './render/backgroundRenderer.js';
 import {
@@ -63,6 +64,7 @@ class FrescoMetronomeApp {
     });
     this.backgroundRenderer = new BackgroundRenderer();
     this.railNetwork = this._createPreviewRailNetwork();
+    this.nodes = this._createPreviewNodes(this.railNetwork);
 
     this.stateMachine = new GameStateMachine({
       initialState: GAME_STATES.TITLE,
@@ -133,6 +135,32 @@ class FrescoMetronomeApp {
     });
   }
 
+  _createPreviewNodes(railNetwork) {
+    return [
+      new ChargedNode({
+        id: 'node-pos-upper',
+        charge: NODE_CHARGE.POSITIVE,
+        railId: 'rail-upper',
+        t: 0.26,
+        railNetwork,
+      }),
+      new ChargedNode({
+        id: 'node-neg-middle',
+        charge: NODE_CHARGE.NEGATIVE,
+        railId: 'rail-middle',
+        t: 0.5,
+        railNetwork,
+      }),
+      new ChargedNode({
+        id: 'node-pos-lower',
+        charge: NODE_CHARGE.POSITIVE,
+        railId: 'rail-lower',
+        t: 0.74,
+        railNetwork,
+      }),
+    ];
+  }
+
   _buildStateHandlers() {
     return {
       [GAME_STATES.TITLE]: {
@@ -154,6 +182,9 @@ class FrescoMetronomeApp {
         onEnter: ({ payload }) => {
           this.session.playTime = 0;
           this.session.failureReason = '';
+          for (const node of this.nodes) {
+            node.resetToHome(this.railNetwork);
+          }
           if (payload && typeof payload.levelIndex === 'number') {
             this.session.levelIndex = payload.levelIndex;
           }
@@ -202,6 +233,7 @@ class FrescoMetronomeApp {
             hoveredButtonId: this._hoveredButtonId,
             backgroundRenderer: this.backgroundRenderer,
             railNetwork: this.railNetwork,
+            nodes: this.nodes,
           });
         },
       },
@@ -217,6 +249,7 @@ class FrescoMetronomeApp {
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
             railNetwork: this.railNetwork,
+            nodes: this.nodes,
           });
           renderPauseOverlay(ctx, {
             playTime: this.session.playTime,
@@ -237,6 +270,7 @@ class FrescoMetronomeApp {
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
             railNetwork: this.railNetwork,
+            nodes: this.nodes,
           });
           renderLevelClearOverlay(ctx, {
             levelTitle: this.session.levelTitle,
@@ -263,6 +297,7 @@ class FrescoMetronomeApp {
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
             railNetwork: this.railNetwork,
+            nodes: this.nodes,
           });
           renderGameOverOverlay(ctx, {
             reason: this.session.failureReason,
@@ -440,14 +475,36 @@ class FrescoMetronomeApp {
   _handlePointerLeave() {
     this._pointer = { x: 0, y: 0, inside: false };
     this._hoveredButtonId = null;
+    for (const node of this.nodes) {
+      node.isHovered = false;
+    }
     this.canvas.style.cursor = 'default';
   }
 
   _refreshHoverState() {
-    const buttons = this._getButtonsForState(this.stateMachine.state);
+    const state = this.stateMachine.state;
+    const buttons = this._getButtonsForState(state);
     const match = buttons.find((button) => isPointInsideButton(this._pointer, button));
     this._hoveredButtonId = match ? match.id : null;
-    this.canvas.style.cursor = match ? 'pointer' : 'default';
+
+    let hoveredNode = null;
+    if (state === GAME_STATES.PLAYING && !match && this._pointer.inside) {
+      for (let i = this.nodes.length - 1; i >= 0; i -= 1) {
+        const node = this.nodes[i];
+        if (!hoveredNode && node.containsPoint(this._pointer.x, this._pointer.y)) {
+          node.isHovered = true;
+          hoveredNode = node;
+        } else {
+          node.isHovered = false;
+        }
+      }
+    } else {
+      for (const node of this.nodes) {
+        node.isHovered = false;
+      }
+    }
+
+    this.canvas.style.cursor = match || hoveredNode ? 'pointer' : 'default';
   }
 
   _handleCanvasClick(event) {

@@ -358,6 +358,7 @@ export function renderPlayingStage(
     hoveredButtonId,
     backgroundRenderer = null,
     railNetwork = null,
+    nodes = [],
   }
 ) {
   drawAtelierBackdrop(ctx, elapsed, { dpr, backgroundRenderer });
@@ -392,6 +393,17 @@ export function renderPlayingStage(
 
   if (railNetwork) {
     railNetwork.render(ctx);
+  }
+
+  if (Array.isArray(nodes) && nodes.length > 0) {
+    const orderedNodes = [...nodes].sort((a, b) => {
+      const aActive = a.isDragging ? 2 : a.isHovered ? 1 : 0;
+      const bActive = b.isDragging ? 2 : b.isHovered ? 1 : 0;
+      return aActive - bActive;
+    });
+    for (const node of orderedNodes) {
+      node.render(ctx, elapsed);
+    }
   }
 
   drawFooterPlate(ctx, 'P or ESC: PAUSE   ·   R: RESTART LEVEL');

@@ -1,6 +1,7 @@
 import { GameLoop } from './core/gameLoop.js';
 import { GAME_STATES, GameStateMachine } from './core/stateMachine.js';
 import { CanvasViewport, LOGICAL_WIDTH } from './core/viewport.js';
+import { BackgroundRenderer } from './render/backgroundRenderer.js';
 import {
   renderGameOverOverlay,
   renderLevelClearOverlay,
@@ -59,6 +60,7 @@ class FrescoMetronomeApp {
       viewportEl,
       frameEls,
     });
+    this.backgroundRenderer = new BackgroundRenderer();
 
     this.stateMachine = new GameStateMachine({
       initialState: GAME_STATES.TITLE,
@@ -129,6 +131,7 @@ class FrescoMetronomeApp {
             dpr: this.viewport.dpr,
             buttons: this._getButtonsForState(GAME_STATES.TITLE),
             hoveredButtonId: this._hoveredButtonId,
+            backgroundRenderer: this.backgroundRenderer,
           });
         },
       },
@@ -154,11 +157,13 @@ class FrescoMetronomeApp {
         onRender: (ctx, { stateElapsed }) => {
           renderLevelIntroScreen(ctx, {
             elapsed: this._uiElapsed,
+            dpr: this.viewport.dpr,
             levelTitle: this.session.levelTitle,
             levelSubtitle: this.session.levelSubtitle,
             progress: stateElapsed / LEVEL_INTRO_DURATION,
             buttons: this._getButtonsForState(GAME_STATES.LEVEL_INTRO),
             hoveredButtonId: this._hoveredButtonId,
+            backgroundRenderer: this.backgroundRenderer,
           });
         },
       },
@@ -174,11 +179,13 @@ class FrescoMetronomeApp {
         onRender: (ctx) => {
           renderPlayingStage(ctx, {
             elapsed: this._uiElapsed,
+            dpr: this.viewport.dpr,
             levelTitle: this.session.levelTitle,
             playTime: this.session.playTime,
             fixedHz: Math.round(1 / this.gameLoop.fixedDt),
             buttons: this._getButtonsForState(GAME_STATES.PLAYING),
             hoveredButtonId: this._hoveredButtonId,
+            backgroundRenderer: this.backgroundRenderer,
           });
         },
       },
@@ -186,11 +193,13 @@ class FrescoMetronomeApp {
         onRender: (ctx) => {
           renderPlayingStage(ctx, {
             elapsed: this._uiElapsed,
+            dpr: this.viewport.dpr,
             levelTitle: this.session.levelTitle,
             playTime: this.session.playTime,
             fixedHz: Math.round(1 / this.gameLoop.fixedDt),
             buttons: [],
             hoveredButtonId: null,
+            backgroundRenderer: this.backgroundRenderer,
           });
           renderPauseOverlay(ctx, {
             playTime: this.session.playTime,
@@ -203,11 +212,13 @@ class FrescoMetronomeApp {
         onRender: (ctx) => {
           renderPlayingStage(ctx, {
             elapsed: this._uiElapsed,
+            dpr: this.viewport.dpr,
             levelTitle: this.session.levelTitle,
             playTime: this.session.playTime,
             fixedHz: Math.round(1 / this.gameLoop.fixedDt),
             buttons: [],
             hoveredButtonId: null,
+            backgroundRenderer: this.backgroundRenderer,
           });
           renderLevelClearOverlay(ctx, {
             levelTitle: this.session.levelTitle,
@@ -226,11 +237,13 @@ class FrescoMetronomeApp {
         onRender: (ctx) => {
           renderPlayingStage(ctx, {
             elapsed: this._uiElapsed,
+            dpr: this.viewport.dpr,
             levelTitle: this.session.levelTitle,
             playTime: this.session.playTime,
             fixedHz: Math.round(1 / this.gameLoop.fixedDt),
             buttons: [],
             hoveredButtonId: null,
+            backgroundRenderer: this.backgroundRenderer,
           });
           renderGameOverOverlay(ctx, {
             reason: this.session.failureReason,

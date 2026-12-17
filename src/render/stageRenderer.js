@@ -1,4 +1,17 @@
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../core/viewport.js';
+import { BackgroundRenderer } from './backgroundRenderer.js';
+
+let fallbackBackgroundRenderer = null;
+
+function getBackgroundRenderer(renderer) {
+  if (renderer) {
+    return renderer;
+  }
+  if (!fallbackBackgroundRenderer) {
+    fallbackBackgroundRenderer = new BackgroundRenderer();
+  }
+  return fallbackBackgroundRenderer;
+}
 
 export const PALETTE = Object.freeze({
   parchmentCenter: '#f3e7cf',
@@ -140,151 +153,42 @@ export function drawCanvasButton(ctx, button, isHovered = false) {
   ctx.restore();
 }
 
-function drawCornerRosette(ctx, cx, cy, radius) {
+/**
+ * Draws a centered brass-trimmed dark-slate nameplate along the lower scaffold beam.
+ */
+function drawFooterPlate(ctx, text, y = 660) {
   ctx.save();
-  ctx.translate(cx, cy);
+  ctx.font = '600 12px "Segoe UI", system-ui, -apple-system, sans-serif';
+  const metrics = ctx.measureText ? ctx.measureText(text) : { width: text.length * 7 };
+  const plateW = Math.max(260, Math.ceil(metrics.width + 44));
+  const cx = LOGICAL_WIDTH * 0.5;
 
-  ctx.strokeStyle = PALETTE.goldLeaf;
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.arc(0, 0, radius, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.strokeStyle = PALETTE.inkDark;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.55, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.fillStyle = PALETTE.goldLeaf;
-  ctx.beginPath();
-  ctx.moveTo(0, -radius * 0.36);
-  ctx.lineTo(radius * 0.36, 0);
-  ctx.lineTo(0, radius * 0.36);
-  ctx.lineTo(-radius * 0.36, 0);
-  ctx.closePath();
+  ctx.fillStyle = 'rgba(24, 30, 39, 0.92)';
+  traceChamferRect(ctx, cx, y, plateW, 28, 7);
   ctx.fill();
 
+  ctx.strokeStyle = PALETTE.goldLeaf;
+  ctx.lineWidth = 1.1;
+  traceChamferRect(ctx, cx, y, plateW, 28, 7);
+  ctx.stroke();
+
+  ctx.fillStyle = '#efe0c2';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, cx, y + 0.5);
   ctx.restore();
 }
 
 /**
- * Draws the shared Renaissance parchment surface, architectural dome underdrawing, and border.
+ * Draws the shared procedural Renaissance dome, stonework, timber scaffold, and ambient lighting.
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} elapsed
+ * @param {{ dpr?: number, washAlpha?: number, backgroundRenderer?: BackgroundRenderer }} [options]
  */
-export function drawAtelierBackdrop(ctx, elapsed = 0) {
-  const centerX = LOGICAL_WIDTH * 0.5;
-  const centerY = LOGICAL_HEIGHT * 0.46;
-
-  const bgGrad = ctx.createRadialGradient(
-    centerX,
-    centerY,
-    80,
-    centerX,
-    centerY,
-    LOGICAL_WIDTH * 0.68
-  );
-  bgGrad.addColorStop(0, PALETTE.parchmentCenter);
-  bgGrad.addColorStop(0.62, PALETTE.parchmentMid);
-  bgGrad.addColorStop(1, PALETTE.parchmentEdge);
-
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
-
-  const pulse = 0.045 + Math.sin(elapsed * 1.1) * 0.012;
-  const glow = ctx.createRadialGradient(centerX, 340, 10, centerX, 340, 380);
-  glow.addColorStop(0, `rgba(255, 246, 218, ${pulse.toFixed(4)})`);
-  glow.addColorStop(1, 'rgba(255, 246, 218, 0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
-
-  // Architectural drafting grid and concentric dome arcs.
-  const domeCy = 345;
-  ctx.save();
-  ctx.strokeStyle = 'rgba(60, 44, 28, 0.055)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = 80; x < LOGICAL_WIDTH; x += 80) {
-    ctx.moveTo(x, 24);
-    ctx.lineTo(x, LOGICAL_HEIGHT - 24);
-  }
-  for (let y = 80; y < LOGICAL_HEIGHT; y += 80) {
-    ctx.moveTo(24, y);
-    ctx.lineTo(LOGICAL_WIDTH - 24, y);
-  }
-  ctx.stroke();
-
-  const vaultRadii = [145, 220, 305, 420, 560];
-  vaultRadii.forEach((radius, idx) => {
-    ctx.strokeStyle = idx % 2 === 0 ? PALETTE.sepiaLine : PALETTE.sinopia;
-    ctx.lineWidth = idx === 2 ? 1.25 : 1;
-    ctx.beginPath();
-    ctx.arc(centerX, domeCy, radius, 0, Math.PI * 2);
-    ctx.stroke();
-  });
-
-  ctx.strokeStyle = 'rgba(58, 43, 29, 0.1)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let i = 0; i < 12; i += 1) {
-    const angle = (i * Math.PI) / 6;
-    ctx.moveTo(centerX + Math.cos(angle) * 145, domeCy + Math.sin(angle) * 145);
-    ctx.lineTo(centerX + Math.cos(angle) * 560, domeCy + Math.sin(angle) * 560);
-  }
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(164, 74, 50, 0.22)';
-  ctx.setLineDash([6, 6]);
-  ctx.beginPath();
-  ctx.moveTo(centerX, 30);
-  ctx.lineTo(centerX, LOGICAL_HEIGHT - 30);
-  ctx.moveTo(36, domeCy);
-  ctx.lineTo(LOGICAL_WIDTH - 36, domeCy);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
-
-  // Inner dark-slate & gold-leaf rule border.
-  const outerPad = 20;
-  const innerPad = 28;
-  ctx.save();
-  ctx.strokeStyle = PALETTE.slateAccent;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(
-    outerPad,
-    outerPad,
-    LOGICAL_WIDTH - outerPad * 2,
-    LOGICAL_HEIGHT - outerPad * 2
-  );
-
-  ctx.strokeStyle = PALETTE.goldLeaf;
-  ctx.lineWidth = 1.25;
-  ctx.strokeRect(
-    innerPad,
-    innerPad,
-    LOGICAL_WIDTH - innerPad * 2,
-    LOGICAL_HEIGHT - innerPad * 2
-  );
-
-  ctx.strokeStyle = 'rgba(42, 31, 21, 0.28)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = 120; x <= LOGICAL_WIDTH - 120; x += 80) {
-    const tickLen = x === LOGICAL_WIDTH / 2 ? 10 : 6;
-    ctx.moveTo(x, outerPad);
-    ctx.lineTo(x, outerPad + tickLen);
-    ctx.moveTo(x, LOGICAL_HEIGHT - outerPad);
-    ctx.lineTo(x, LOGICAL_HEIGHT - outerPad - tickLen);
-  }
-  ctx.stroke();
-
-  const rosetteOffset = 46;
-  drawCornerRosette(ctx, rosetteOffset, rosetteOffset, 10);
-  drawCornerRosette(ctx, LOGICAL_WIDTH - rosetteOffset, rosetteOffset, 10);
-  drawCornerRosette(ctx, rosetteOffset, LOGICAL_HEIGHT - rosetteOffset, 10);
-  drawCornerRosette(ctx, LOGICAL_WIDTH - rosetteOffset, LOGICAL_HEIGHT - rosetteOffset, 10);
-  ctx.restore();
+export function drawAtelierBackdrop(ctx, elapsed = 0, options = {}) {
+  const { dpr = 1, washAlpha = 0, backgroundRenderer = null } = options;
+  const renderer = getBackgroundRenderer(backgroundRenderer);
+  renderer.render(ctx, elapsed, { dpr, washAlpha });
 }
 
 function drawOrnamentalDivider(ctx, cx, y, halfWidth = 170) {
@@ -309,8 +213,11 @@ function drawOrnamentalDivider(ctx, cx, y, halfWidth = 170) {
   ctx.restore();
 }
 
-export function renderTitleScreen(ctx, { elapsed, dpr, buttons, hoveredButtonId }) {
-  drawAtelierBackdrop(ctx, elapsed);
+export function renderTitleScreen(
+  ctx,
+  { elapsed, dpr, buttons, hoveredButtonId, backgroundRenderer = null }
+) {
+  drawAtelierBackdrop(ctx, elapsed, { dpr, washAlpha: 0.08, backgroundRenderer });
 
   const cx = LOGICAL_WIDTH * 0.5;
   const cy = 328;
@@ -384,22 +291,19 @@ export function renderTitleScreen(ctx, { elapsed, dpr, buttons, hoveredButtonId 
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(44, 32, 21, 0.54)';
-  ctx.font = '500 12px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = 'rgba(44, 32, 21, 0.72)';
+  ctx.font = '600 12px "Segoe UI", system-ui, -apple-system, sans-serif';
   ctx.fillText('PRESS ENTER OR SPACE TO ENTER THE SCAFFOLD', cx, 558);
-  ctx.fillText(
-    `1280 × 720 LOGICAL STAGE  ·  DPR ${dpr.toFixed(2)}×`,
-    cx,
-    LOGICAL_HEIGHT - 44
-  );
   ctx.restore();
+
+  drawFooterPlate(ctx, `1280 × 720 LOGICAL STAGE  ·  DPR ${dpr.toFixed(2)}×`);
 }
 
 export function renderLevelIntroScreen(
   ctx,
-  { elapsed, levelTitle, levelSubtitle, progress, buttons, hoveredButtonId }
+  { elapsed, dpr = 1, levelTitle, levelSubtitle, progress, buttons, hoveredButtonId, backgroundRenderer = null }
 ) {
-  drawAtelierBackdrop(ctx, elapsed);
+  drawAtelierBackdrop(ctx, elapsed, { dpr, washAlpha: 0.14, backgroundRenderer });
 
   const cx = LOGICAL_WIDTH * 0.5;
   const cy = 345;
@@ -444,9 +348,9 @@ export function renderLevelIntroScreen(
 
 export function renderPlayingStage(
   ctx,
-  { elapsed, levelTitle, playTime, fixedHz, buttons, hoveredButtonId }
+  { elapsed, dpr = 1, levelTitle, playTime, fixedHz, buttons, hoveredButtonId, backgroundRenderer = null }
 ) {
-  drawAtelierBackdrop(ctx, elapsed);
+  drawAtelierBackdrop(ctx, elapsed, { dpr, backgroundRenderer });
 
   // Top Renaissance workshop header bar.
   ctx.save();
@@ -476,34 +380,17 @@ export function renderPlayingStage(
   ctx.fillText(`${fixedHz} Hz FIXED STEP  ·  ACTIVE`, LOGICAL_WIDTH * 0.5 + 108, 62);
   ctx.restore();
 
-  // Central scaffold blueprint playfield area (ready for Phase 3+ entities).
-  const fieldCx = LOGICAL_WIDTH * 0.5;
-  const fieldCy = 382;
-  drawChamferPlaque(ctx, {
-    cx: fieldCx,
-    cy: fieldCy,
-    width: 1080,
-    height: 492,
-    cut: 20,
-    fill: 'rgba(246, 237, 218, 0.62)',
-  });
-
+  // Subtle architectural rigging frame marking the central scaffold work zone without obscuring the dome.
   ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  ctx.fillStyle = PALETTE.inkMuted;
-  ctx.font = '600 13px "Segoe UI", system-ui, -apple-system, sans-serif';
-  ctx.fillText('WORKSHOP SIMULATION ACTIVE', fieldCx, fieldCy - 22);
-
-  ctx.fillStyle = PALETTE.inkDark;
-  ctx.font = '600 26px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-  ctx.fillText('Dome Scaffold Stage Ready', fieldCx, fieldCy + 10);
-
-  ctx.fillStyle = 'rgba(44, 32, 21, 0.58)';
-  ctx.font = '500 13px "Segoe UI", system-ui, -apple-system, sans-serif';
-  ctx.fillText('P or ESC: Pause   ·   R: Restart Level', fieldCx, LOGICAL_HEIGHT - 44);
+  ctx.strokeStyle = 'rgba(44, 32, 21, 0.22)';
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([8, 8]);
+  traceChamferRect(ctx, LOGICAL_WIDTH * 0.5, 414, 824, 412, 16);
+  ctx.stroke();
+  ctx.setLineDash([]);
   ctx.restore();
+
+  drawFooterPlate(ctx, 'P or ESC: PAUSE   ·   R: RESTART LEVEL');
 
   for (const button of buttons) {
     drawCanvasButton(ctx, button, button.id === hoveredButtonId);

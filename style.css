@@ -49,7 +49,10 @@ body {
 }
 
 .atelier-viewport {
+  width: 100%;
   width: 100vw;
+  height: 100%;
+  height: 100vh;
   height: 100dvh;
   padding: clamp(10px, 2.4vmin, 32px);
   display: flex;
@@ -109,6 +112,7 @@ body {
 
 #game-canvas {
   display: block;
+  width: min(88vw, calc(88vh * 16 / 9));
   width: min(88vw, calc(88dvh * 16 / 9));
   height: auto;
   aspect-ratio: 16 / 9;

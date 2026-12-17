@@ -34,6 +34,23 @@
     </section>
   </main>
 
-  <script type="module" src="./src/main.js"></script>
+  <script>
+    (function () {
+      var isFile = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
+      var script = document.createElement('script');
+      if (isFile) {
+        script.src = './src/app.bundle.js';
+      } else {
+        script.type = 'module';
+        script.src = './src/main.js';
+        script.onerror = function () {
+          var fallback = document.createElement('script');
+          fallback.src = './src/app.bundle.js';
+          document.body.appendChild(fallback);
+        };
+      }
+      document.body.appendChild(script);
+    })();
+  </script>
 </body>
 </html>

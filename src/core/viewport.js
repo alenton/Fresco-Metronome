@@ -79,8 +79,14 @@ export class CanvasViewport {
    * and updates both CSS display dimensions and DPI-scaled backing store pixels.
    */
   resize() {
-    const vpWidth = this.viewportEl.clientWidth;
-    const vpHeight = this.viewportEl.clientHeight;
+    const vpWidth =
+      this.viewportEl.clientWidth ||
+      (typeof window !== 'undefined' ? window.innerWidth : 0) ||
+      LOGICAL_WIDTH;
+    const vpHeight =
+      this.viewportEl.clientHeight ||
+      (typeof window !== 'undefined' ? window.innerHeight : 0) ||
+      LOGICAL_HEIGHT;
     if (vpWidth <= 0 || vpHeight <= 0) {
       return;
     }
@@ -187,13 +193,17 @@ export class CanvasViewport {
 
   _watchDevicePixelRatio() {
     if (this._dprMediaQuery) {
-      this._dprMediaQuery.removeEventListener('change', this._boundDprChange);
+      if (typeof this._dprMediaQuery.removeEventListener === 'function') {
+        this._dprMediaQuery.removeEventListener('change', this._boundDprChange);
+      }
       this._dprMediaQuery = null;
     }
     if (typeof window.matchMedia === 'function') {
       const dpr = window.devicePixelRatio || 1;
       this._dprMediaQuery = window.matchMedia(`(resolution: ${dpr}dppx)`);
-      this._dprMediaQuery.addEventListener('change', this._boundDprChange, { once: true });
+      if (this._dprMediaQuery && typeof this._dprMediaQuery.addEventListener === 'function') {
+        this._dprMediaQuery.addEventListener('change', this._boundDprChange, { once: true });
+      }
     }
   }
 
@@ -207,7 +217,9 @@ export class CanvasViewport {
       this._resizeObserver = null;
     }
     if (this._dprMediaQuery) {
-      this._dprMediaQuery.removeEventListener('change', this._boundDprChange);
+      if (typeof this._dprMediaQuery.removeEventListener === 'function') {
+        this._dprMediaQuery.removeEventListener('change', this._boundDprChange);
+      }
       this._dprMediaQuery = null;
     }
   }

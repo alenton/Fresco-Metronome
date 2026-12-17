@@ -1028,8 +1028,12 @@ class FrescoMetronomeApp {
     if (!this.viewport) {
       return;
     }
-    this.viewport.applyTransform(this.ctx);
-    this.stateMachine.render(this.ctx, { alpha, frameDt, now });
+    try {
+      this.viewport.applyTransform(this.ctx);
+      this.stateMachine.render(this.ctx, { alpha, frameDt, now });
+    } catch (err) {
+      renderCanvasFatalError(this.canvas, this.ctx, err);
+    }
   }
 
   _attachInput() {
@@ -1279,6 +1283,33 @@ class FrescoMetronomeApp {
   }
 }
 
+function renderCanvasFatalError(canvas, ctx, error) {
+  if (!canvas || !ctx) return;
+  try {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#f3e7cf';
+    ctx.fillRect(0, 0, canvas.width || 1280, canvas.height || 720);
+    ctx.fillStyle = '#a64832';
+    ctx.font = '700 22px "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      'Fresco Metronome — Render Error',
+      (canvas.width || 1280) * 0.5,
+      (canvas.height || 720) * 0.44
+    );
+    ctx.fillStyle = '#2a1f15';
+    ctx.font = '500 15px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(
+      String(error?.message || error || 'Unknown error'),
+      (canvas.width || 1280) * 0.5,
+      (canvas.height || 720) * 0.52
+    );
+  } catch {
+    // Ignore secondary paint errors.
+  }
+}
+
 function bootstrap() {
   const canvas = document.getElementById('game-canvas');
   const viewportEl = document.getElementById('atelier-viewport');
@@ -1290,14 +1321,21 @@ function bootstrap() {
     throw new Error('Required viewport DOM elements are missing.');
   }
 
-  const app = new FrescoMetronomeApp({
-    canvas,
-    viewportEl,
-    frameEls: [frameEl, matEl, stageEl],
-  });
-  app.start();
+  try {
+    const app = new FrescoMetronomeApp({
+      canvas,
+      viewportEl,
+      frameEls: [frameEl, matEl, stageEl],
+    });
+    app.viewport.resize();
+    app.start();
 
-  window.__FRESCO_APP__ = app;
+    window.__FRESCO_APP__ = app;
+  } catch (err) {
+    const ctx = canvas.getContext && canvas.getContext('2d');
+    renderCanvasFatalError(canvas, ctx, err);
+    throw err;
+  }
 }
 
 if (document.readyState === 'loading') {

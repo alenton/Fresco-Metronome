@@ -22,6 +22,7 @@ import { Metronome } from './systems/Metronome.js';
 import { ParticleSystem } from './systems/ParticleSystem.js';
 import { PlasterSystem } from './systems/PlasterSystem.js';
 import { ProgressionStore } from './systems/ProgressionStore.js';
+import { LevelTutorialDemo } from './ui/levelTutorialDemo.js';
 import { TutorialGuide } from './ui/tutorialRenderer.js';
 
 const LEVEL_INTRO_DURATION = 1.8;
@@ -72,8 +73,10 @@ class FrescoMetronomeApp {
     };
 
     this.progression = new ProgressionStore({ totalLevels: CAMPAIGN_LEVELS.length });
+    this.tutorialDemo = new LevelTutorialDemo();
     this._selectedMapIndex = this.progression.data.lastPlayedIndex;
     this._introDuration = LEVEL_INTRO_DURATION;
+    this._introIsRetry = false;
     this._uiElapsed = 0;
     this._hoveredButtonId = null;
     this._pointer = { x: 0, y: 0, inside: false };
@@ -352,8 +355,10 @@ class FrescoMetronomeApp {
       },
       [GAME_STATES.LEVEL_INTRO]: {
         onEnter: ({ payload }) => {
-          this._introDuration =
-            payload && payload.isRetry ? LEVEL_RETRY_INTRO_DURATION : LEVEL_INTRO_DURATION;
+          this._introIsRetry = Boolean(payload && payload.isRetry);
+          this._introDuration = this._introIsRetry
+            ? LEVEL_RETRY_INTRO_DURATION
+            : LEVEL_INTRO_DURATION;
           const requestedIndex =
             payload && typeof payload.levelIndex === 'number'
               ? payload.levelIndex
@@ -408,10 +413,20 @@ class FrescoMetronomeApp {
           if (payload && payload.levelSubtitle) {
             this.session.levelSubtitle = payload.levelSubtitle;
           }
+
+          if (this.tutorialDemo) {
+            this.tutorialDemo.configure(
+              this.levelBundle?.meta?.number || this.session.levelIndex + 1
+            );
+          }
         },
-        onUpdate: (_dt, { stateElapsed }) => {
-          if (stateElapsed >= this._introDuration) {
-            this.transitionTo(GAME_STATES.PLAYING);
+        onUpdate: (dt, { stateElapsed }) => {
+          if (this._introIsRetry) {
+            if (stateElapsed >= this._introDuration) {
+              this.transitionTo(GAME_STATES.PLAYING);
+            }
+          } else if (this.tutorialDemo) {
+            this.tutorialDemo.update(dt);
           }
         },
         onRender: (ctx, { stateElapsed }) => {
@@ -421,6 +436,8 @@ class FrescoMetronomeApp {
             levelTitle: this.session.levelTitle,
             levelSubtitle: this.session.levelSubtitle,
             progress: this._introDuration > 0 ? stateElapsed / this._introDuration : 1,
+            isRetry: this._introIsRetry,
+            tutorialDemo: this.tutorialDemo,
             buttons: this._getButtonsForState(GAME_STATES.LEVEL_INTRO),
             hoveredButtonId: this._hoveredButtonId,
             backgroundRenderer: this.backgroundRenderer,
@@ -842,20 +859,99 @@ class FrescoMetronomeApp {
         buttons.push(this._createCornerMuteButton());
         return buttons;
       }
-      case GAME_STATES.LEVEL_INTRO:
+      case GAME_STATES.LEVEL_INTRO: {
+        if (this._introIsRetry) {
+          return [
+            {
+              id: 'skip-intro',
+              x: cx - 105,
+              y: 422,
+              w: 210,
+              h: 40,
+              label: 'ENTER NOW',
+              variant: 'primary',
+              onClick: () => this.transitionTo(GAME_STATES.PLAYING),
+            },
+            this._createCornerMuteButton(),
+          ];
+        }
+
+        const briefing = this.tutorialDemo.getBriefingCopy();
+        const tabLabels = briefing.chapterTabLabels;
         return [
           {
-            id: 'skip-intro',
-            x: cx - 105,
-            y: 422,
-            w: 210,
+            id: 'demo-step-1',
+            x: 148,
+            y: 446,
+            w: 158,
+            h: 32,
+            label: tabLabels[0] || '1. Overview',
+            variant: this.tutorialDemo.chapterIndex === 0 ? 'primary' : 'secondary',
+            onClick: () => this.tutorialDemo.selectChapter(0),
+          },
+          {
+            id: 'demo-step-2',
+            x: 312,
+            y: 446,
+            w: 158,
+            h: 32,
+            label: tabLabels[1] || '2. Mastery',
+            variant: this.tutorialDemo.chapterIndex === 1 ? 'primary' : 'secondary',
+            onClick: () => this.tutorialDemo.selectChapter(1),
+          },
+          {
+            id: 'demo-play-pause',
+            x: 476,
+            y: 446,
+            w: 78,
+            h: 32,
+            label: this.tutorialDemo.paused ? 'PLAY' : 'PAUSE',
+            variant: 'secondary',
+            onClick: () => this.tutorialDemo.togglePlayPause(),
+          },
+          {
+            id: 'demo-mode-toggle',
+            x: 560,
+            y: 446,
+            w: 96,
+            h: 32,
+            label: this.tutorialDemo.mode === 'interactive' ? 'WATCH' : 'TRY IT',
+            variant: this.tutorialDemo.mode === 'interactive' ? 'primary' : 'secondary',
+            onClick: () => this.tutorialDemo.toggleInteractiveMode(),
+          },
+          {
+            id: 'back-to-map-intro',
+            x: cx - 320,
+            y: 548,
+            w: 156,
             h: 40,
-            label: 'ENTER NOW',
+            label: 'DOME MAP',
+            variant: 'secondary',
+            onClick: () => this.transitionTo(GAME_STATES.LEVEL_SELECT),
+          },
+          {
+            id: 'skip-intro',
+            x: cx - 140,
+            y: 546,
+            w: 280,
+            h: 44,
+            label: 'START LEVEL (ENTER)',
             variant: 'primary',
             onClick: () => this.transitionTo(GAME_STATES.PLAYING),
           },
+          {
+            id: 'back-to-title-intro',
+            x: cx + 164,
+            y: 548,
+            w: 156,
+            h: 40,
+            label: 'TITLE',
+            variant: 'secondary',
+            onClick: () => this.transitionTo(GAME_STATES.TITLE),
+          },
           this._createCornerMuteButton(),
         ];
+      }
       case GAME_STATES.PLAYING:
         return [
           {
@@ -894,7 +990,7 @@ class FrescoMetronomeApp {
           {
             id: 'resume-game',
             x: cx - 125,
-            y: 364,
+            y: 344,
             w: 250,
             h: 42,
             label: 'RESUME',
@@ -904,7 +1000,7 @@ class FrescoMetronomeApp {
           {
             id: 'restart-from-pause',
             x: cx - 125,
-            y: 416,
+            y: 396,
             w: 250,
             h: 40,
             label: 'RESTART LEVEL',
@@ -912,11 +1008,25 @@ class FrescoMetronomeApp {
             onClick: () => this.restartCurrentLevel(),
           },
           {
+            id: 'guide-from-pause',
+            x: cx - 125,
+            y: 446,
+            w: 250,
+            h: 38,
+            label: 'MOTION GUIDE (H)',
+            variant: 'secondary',
+            onClick: () =>
+              this.transitionTo(GAME_STATES.LEVEL_INTRO, {
+                levelIndex: this.session.levelIndex,
+                isRetry: false,
+              }),
+          },
+          {
             id: 'map-from-pause',
             x: cx - 125,
-            y: 466,
+            y: 494,
             w: 120,
-            h: 40,
+            h: 38,
             label: 'DOME MAP',
             variant: 'secondary',
             onClick: () => this.transitionTo(GAME_STATES.LEVEL_SELECT),
@@ -924,9 +1034,9 @@ class FrescoMetronomeApp {
           {
             id: 'title-from-pause',
             x: cx + 5,
-            y: 466,
+            y: 494,
             w: 120,
-            h: 40,
+            h: 38,
             label: 'TITLE',
             variant: 'secondary',
             onClick: () => this.transitionTo(GAME_STATES.TITLE),
@@ -1052,6 +1162,16 @@ class FrescoMetronomeApp {
   _handlePointerDown(event) {
     this.soundscape.unlock();
     this._pointer = this.viewport.screenToLogical(event.clientX, event.clientY);
+    if (
+      this.stateMachine.state === GAME_STATES.LEVEL_INTRO &&
+      !this._introIsRetry &&
+      this.tutorialDemo &&
+      this.tutorialDemo.handlePointerDown(this._pointer.x, this._pointer.y)
+    ) {
+      this._suppressNextClick = true;
+      this._refreshHoverState();
+      return;
+    }
     const grabbedNode = this.slideController.handlePointerDown(event);
     this._suppressNextClick = grabbedNode;
     if (grabbedNode) {
@@ -1061,11 +1181,25 @@ class FrescoMetronomeApp {
 
   _handlePointerMove(event) {
     this._pointer = this.viewport.screenToLogical(event.clientX, event.clientY);
+    if (
+      this.stateMachine.state === GAME_STATES.LEVEL_INTRO &&
+      !this._introIsRetry &&
+      this.tutorialDemo
+    ) {
+      this.tutorialDemo.handlePointerMove(this._pointer.x, this._pointer.y);
+    }
     this.slideController.handlePointerMove(event);
     this._refreshHoverState();
   }
 
   _handlePointerUp(event) {
+    if (
+      this.stateMachine.state === GAME_STATES.LEVEL_INTRO &&
+      !this._introIsRetry &&
+      this.tutorialDemo
+    ) {
+      this.tutorialDemo.handlePointerUp();
+    }
     this.slideController.handlePointerUp(event);
     this._refreshHoverState();
   }
@@ -1104,12 +1238,12 @@ class FrescoMetronomeApp {
       }
     }
 
-    if (this.slideController.isDragging()) {
+    if (this.slideController.isDragging() || (state === GAME_STATES.LEVEL_INTRO && this.tutorialDemo?.dragNode)) {
       this.canvas.style.cursor = 'grabbing';
     } else if (match) {
       this.canvas.style.cursor = 'pointer';
-    } else if (hoveredNode) {
-      this.canvas.style.cursor = hoveredNode.isLocked ? 'not-allowed' : 'grab';
+    } else if (hoveredNode || (state === GAME_STATES.LEVEL_INTRO && this.tutorialDemo?.hoveredNode)) {
+      this.canvas.style.cursor = hoveredNode?.isLocked ? 'not-allowed' : 'grab';
     } else {
       this.canvas.style.cursor = 'default';
     }
@@ -1214,9 +1348,18 @@ class FrescoMetronomeApp {
       if (code === 'Enter' || code === 'Space') {
         event.preventDefault();
         this.transitionTo(GAME_STATES.PLAYING);
+      } else if (code === 'Digit1' || code === 'Numpad1') {
+        event.preventDefault();
+        this.tutorialDemo.selectChapter(0);
+      } else if (code === 'Digit2' || code === 'Numpad2') {
+        event.preventDefault();
+        this.tutorialDemo.selectChapter(1);
+      } else if (code === 'KeyT') {
+        event.preventDefault();
+        this.tutorialDemo.toggleInteractiveMode();
       } else if (code === 'Escape') {
         event.preventDefault();
-        this.transitionTo(GAME_STATES.TITLE);
+        this.transitionTo(GAME_STATES.LEVEL_SELECT);
       }
       return;
     }
@@ -1228,6 +1371,12 @@ class FrescoMetronomeApp {
       } else if (code === 'KeyR') {
         event.preventDefault();
         this.restartCurrentLevel();
+      } else if (code === 'KeyH') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.LEVEL_INTRO, {
+          levelIndex: this.session.levelIndex,
+          isRetry: false,
+        });
       }
       return;
     }
@@ -1239,6 +1388,12 @@ class FrescoMetronomeApp {
       } else if (code === 'KeyR') {
         event.preventDefault();
         this.restartCurrentLevel();
+      } else if (code === 'KeyH') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.LEVEL_INTRO, {
+          levelIndex: this.session.levelIndex,
+          isRetry: false,
+        });
       }
       return;
     }

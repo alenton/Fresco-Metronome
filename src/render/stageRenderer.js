@@ -147,10 +147,11 @@ export function drawCanvasButton(ctx, button, isHovered = false) {
   ctx.stroke();
 
   ctx.fillStyle = textColor;
-  ctx.font = '600 14px "Segoe UI", system-ui, -apple-system, sans-serif';
+  const fontSize = h <= 34 || w <= 165 ? 11.5 : 14;
+  ctx.font = `600 ${fontSize}px "Segoe UI", system-ui, -apple-system, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, cx, cy + 0.5);
+  ctx.fillText(label, cx, cy + 0.5, Math.max(40, w - 12));
   ctx.restore();
 }
 
@@ -721,49 +722,186 @@ export function renderLevelSelectScreen(
 
 export function renderLevelIntroScreen(
   ctx,
-  { elapsed, dpr = 1, levelTitle, levelSubtitle, progress, buttons, hoveredButtonId, backgroundRenderer = null }
+  {
+    elapsed = 0,
+    dpr = 1,
+    levelTitle = '',
+    levelSubtitle = '',
+    progress = 0,
+    isRetry = false,
+    tutorialDemo = null,
+    buttons = [],
+    hoveredButtonId = null,
+    backgroundRenderer = null,
+  }
 ) {
   drawAtelierBackdrop(ctx, elapsed, { dpr, washAlpha: 0.14, backgroundRenderer });
 
   const cx = LOGICAL_WIDTH * 0.5;
-  const cy = 345;
-  drawChamferPlaque(ctx, { cx, cy, width: 580, height: 264, cut: 18 });
+
+  if (isRetry || !tutorialDemo) {
+    const cy = 345;
+    drawChamferPlaque(ctx, { cx, cy, width: 580, height: 264, cut: 18 });
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    ctx.fillStyle = PALETTE.terracotta;
+    ctx.font = '700 13px "Segoe UI", system-ui, -apple-system, sans-serif';
+    ctx.fillText('RESETTING DOME SCAFFOLD', cx, cy - 82);
+
+    ctx.fillStyle = PALETTE.inkDark;
+    ctx.font = '600 34px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
+    ctx.fillText(levelTitle, cx, cy - 40);
+
+    drawOrnamentalDivider(ctx, cx, cy - 10, 175);
+
+    ctx.fillStyle = PALETTE.inkMuted;
+    ctx.font = '500 16px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
+    ctx.fillText(levelSubtitle, cx, cy + 20);
+
+    const barW = 360;
+    const barH = 10;
+    const barX = cx - barW * 0.5;
+    const barY = cy + 52;
+    ctx.fillStyle = 'rgba(37, 45, 57, 0.16)';
+    ctx.fillRect(barX, barY, barW, barH);
+    ctx.fillStyle = PALETTE.goldLeaf;
+    ctx.fillRect(barX, barY, barW * Math.min(1, Math.max(0, progress)), barH);
+    ctx.strokeStyle = PALETTE.slateAccent;
+    ctx.lineWidth = 1.25;
+    ctx.strokeRect(barX, barY, barW, barH);
+    ctx.restore();
+
+    for (const button of buttons) {
+      drawCanvasButton(ctx, button, button.id === hoveredButtonId);
+    }
+    return;
+  }
+
+  // Full per-level Interactive Motion Video Tutorial & Instructions Modal (1064 x 554).
+  const modalCy = 348;
+  drawChamferPlaque(ctx, { cx, cy: modalCy, width: 1064, height: 554, cut: 18 });
+
+  const briefing = tutorialDemo.getBriefingCopy();
 
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
+  // Header band.
   ctx.fillStyle = PALETTE.terracotta;
-  ctx.font = '700 13px "Segoe UI", system-ui, -apple-system, sans-serif';
-  ctx.fillText('PREPARING DOME SCAFFOLD', cx, cy - 82);
+  ctx.font = '700 11.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText(briefing.eyebrow, cx, 92);
 
   ctx.fillStyle = PALETTE.inkDark;
-  ctx.font = '600 34px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-  ctx.fillText(levelTitle, cx, cy - 40);
-
-  drawOrnamentalDivider(ctx, cx, cy - 10, 175);
+  ctx.font = '600 28px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
+  ctx.fillText(levelTitle, cx, 120);
 
   ctx.fillStyle = PALETTE.inkMuted;
-  ctx.font = '500 16px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-  ctx.fillText(levelSubtitle, cx, cy + 20);
+  ctx.font = '500 13.5px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
+  ctx.fillText(levelSubtitle, cx, 146);
 
-  // Brass countdown progress rail.
-  const barW = 360;
-  const barH = 10;
-  const barX = cx - barW * 0.5;
-  const barY = cy + 52;
-  ctx.fillStyle = 'rgba(37, 45, 57, 0.16)';
-  ctx.fillRect(barX, barY, barW, barH);
-  ctx.fillStyle = PALETTE.goldLeaf;
-  ctx.fillRect(barX, barY, barW * Math.min(1, Math.max(0, progress)), barH);
-  ctx.strokeStyle = PALETTE.slateAccent;
+  drawOrnamentalDivider(ctx, cx, 160, 460);
+  ctx.restore();
+
+  // Left Column: Live Interactive Motion Video Simulator + Demo Controls caption.
+  tutorialDemo.render(ctx);
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = tutorialDemo.mode === 'interactive' ? '#265c3b' : 'rgba(44, 32, 21, 0.72)';
+  ctx.font = '700 10.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText(
+    tutorialDemo.mode === 'interactive'
+      ? 'SANDBOX LIVE — DRAG ANY + / - TILE ABOVE OR CLICK WATCH TO RESUME DEMO'
+      : 'INTERACTIVE MOTION GUIDE — CLICK OR DRAG ANY TILE ABOVE TO TRY YOURSELF!',
+    402,
+    502
+  );
+
+  // Right Column: Level Objectives, Step-by-Step Instructions, Hazard Watch & Controls Card.
+  const panelX = 678;
+  const panelW = 454;
+  const panelCx = panelX + panelW * 0.5;
+
+  // Stage Specs Card.
+  ctx.fillStyle = PALETTE.slateDeep;
+  traceChamferRect(ctx, panelCx, 192, panelW, 44, 8);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.goldLeaf;
   ctx.lineWidth = 1.25;
-  ctx.strokeRect(barX, barY, barW, barH);
+  traceChamferRect(ctx, panelCx, 192, panelW, 44, 8);
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PALETTE.goldBright;
+  ctx.font = '700 10px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText('STAGE CONFIGURATION', panelCx, 181);
+  ctx.fillStyle = '#f5ead4';
+  ctx.font = '600 12.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText(briefing.objective, panelCx, 202);
+
+  // Step-by-step Instructions Card.
+  ctx.fillStyle = 'rgba(37, 45, 57, 0.08)';
+  traceChamferRect(ctx, panelCx, 316, panelW, 184, 10);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(58, 43, 29, 0.28)';
+  ctx.lineWidth = 1.1;
+  traceChamferRect(ctx, panelCx, 316, panelW, 184, 10);
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = PALETTE.terracotta;
+  ctx.font = '700 10.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText('HOW TO PLAY THIS LEVEL', panelX + 16, 240);
+
+  let cursorY = 264;
+  for (const stepText of briefing.instructions) {
+    const lines = wrapCanvasLines(ctx, stepText, panelW - 36).slice(0, 2);
+    ctx.fillStyle = PALETTE.inkDark;
+    ctx.font = '600 12.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+    for (const line of lines) {
+      ctx.fillText(line, panelX + 16, cursorY);
+      cursorY += 17;
+    }
+    cursorY += 9;
+  }
+
+  // Hazard Callout Card.
+  ctx.fillStyle = 'rgba(166, 72, 50, 0.14)';
+  traceChamferRect(ctx, panelCx, 446, panelW, 56, 8);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.terracotta;
+  ctx.lineWidth = 1.25;
+  traceChamferRect(ctx, panelCx, 446, panelW, 56, 8);
+  ctx.stroke();
+
+  ctx.fillStyle = PALETTE.terracotta;
+  ctx.font = '700 10px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText('FAILURE HAZARD WATCH', panelX + 14, 430);
+
+  ctx.fillStyle = '#4c1e14';
+  ctx.font = '600 11.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+  const hazardLines = wrapCanvasLines(ctx, briefing.hazard, panelW - 28).slice(0, 2);
+  hazardLines.forEach((line, idx) => {
+    ctx.fillText(line, panelX + 14, 448 + idx * 15);
+  });
+
+  // Controls strip below hazard card.
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PALETTE.inkMuted;
+  ctx.font = '600 11px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText(briefing.controls, panelCx, 498);
   ctx.restore();
 
   for (const button of buttons) {
     drawCanvasButton(ctx, button, button.id === hoveredButtonId);
   }
+
+  drawFooterPlate(ctx, 'ENTER / SPACE: START LEVEL   ·   DRAG VIDEO TILES TO PRACTICE   ·   H: REPLAY GUIDE IN-GAME');
 }
 
 export function renderPlayingStage(
@@ -884,8 +1022,8 @@ export function renderPauseOverlay(ctx, { playTime, buttons, hoveredButtonId }) 
   drawScrimOverlay(ctx, 'rgba(16, 20, 27, 0.64)');
 
   const cx = LOGICAL_WIDTH * 0.5;
-  const cy = 355;
-  drawChamferPlaque(ctx, { cx, cy, width: 460, height: 344, cut: 18 });
+  const cy = 365;
+  drawChamferPlaque(ctx, { cx, cy, width: 460, height: 392, cut: 18 });
 
   ctx.save();
   ctx.textAlign = 'center';
@@ -893,17 +1031,17 @@ export function renderPauseOverlay(ctx, { playTime, buttons, hoveredButtonId }) 
 
   ctx.fillStyle = PALETTE.inkMuted;
   ctx.font = '700 12px "Segoe UI", system-ui, -apple-system, sans-serif';
-  ctx.fillText('SIMULATION SUSPENDED', cx, cy - 126);
+  ctx.fillText('SIMULATION SUSPENDED', cx, cy - 148);
 
   ctx.fillStyle = PALETTE.inkDark;
   ctx.font = '600 34px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-  ctx.fillText('PAUSED', cx, cy - 88);
+  ctx.fillText('PAUSED', cx, cy - 110);
 
-  drawOrnamentalDivider(ctx, cx, cy - 56, 130);
+  drawOrnamentalDivider(ctx, cx, cy - 78, 130);
 
   ctx.fillStyle = PALETTE.inkMuted;
   ctx.font = '600 14px "Segoe UI", system-ui, -apple-system, sans-serif';
-  ctx.fillText(`FROZEN AT ${formatElapsedClock(playTime)}`, cx, cy - 28);
+  ctx.fillText(`FROZEN AT ${formatElapsedClock(playTime)}`, cx, cy - 50);
   ctx.restore();
 
   for (const button of buttons) {

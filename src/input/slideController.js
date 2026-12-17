@@ -39,14 +39,18 @@ function clampTargetTForObstacles(segment, fromT, toT) {
   if (!segment || !Array.isArray(segment.obstacles) || segment.obstacles.length === 0) {
     return toT;
   }
+  const padT = segment.length > 0 ? Math.min(0.035, 16 / segment.length) : 0;
   let clamped = toT;
   for (const obs of segment.obstacles) {
-    const minT = Math.min(obs.minT ?? 0, obs.maxT ?? 0);
-    const maxT = Math.max(obs.minT ?? 0, obs.maxT ?? 0);
-    if (fromT <= minT && clamped > minT) {
-      clamped = Math.min(clamped, minT);
-    } else if (fromT >= maxT && clamped < maxT) {
-      clamped = Math.max(clamped, maxT);
+    const rawMin = Math.min(obs.minT ?? 0, obs.maxT ?? 0);
+    const rawMax = Math.max(obs.minT ?? 0, obs.maxT ?? 0);
+    const minStop = Math.max(0, rawMin - padT);
+    const maxStop = Math.min(1, rawMax + padT);
+
+    if (fromT <= rawMin && clamped > minStop) {
+      clamped = Math.min(clamped, Math.min(fromT, minStop) === fromT ? minStop : Math.max(fromT, minStop));
+    } else if (fromT >= rawMax && clamped < maxStop) {
+      clamped = Math.max(clamped, Math.max(fromT, maxStop) === fromT ? maxStop : Math.min(fromT, maxStop));
     }
   }
   return clamped;

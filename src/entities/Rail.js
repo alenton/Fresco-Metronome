@@ -396,8 +396,80 @@ export class RailSegment {
           drawRivet(ctx, this.x + flangeOffset, this.y1 + d, 2.1);
         }
       }
+
+      // Pre-hardened stone obstacle blocks sealing segments of the rail.
+      if (Array.isArray(this.obstacles) && this.obstacles.length > 0) {
+        for (const obs of this.obstacles) {
+          this._drawObstacleBlock(ctx, obs, isH);
+        }
+      }
       ctx.restore();
     }
+  }
+
+  _drawObstacleBlock(ctx, obs, isH) {
+    const minT = Math.min(1, Math.max(0, obs.minT ?? 0));
+    const maxT = Math.min(1, Math.max(0, obs.maxT ?? 0));
+    if (maxT <= minT || this.length <= 0) {
+      return;
+    }
+
+    const blockThickness = this.railWidth - 4;
+    const halfT = blockThickness * 0.5;
+    const startPx = minT * this.length;
+    const spanPx = (maxT - minT) * this.length;
+    const bx = isH ? this.x1 + startPx : this.x - halfT;
+    const by = isH ? this.y - halfT : this.y1 + startPx;
+    const bw = isH ? spanPx : blockThickness;
+    const bh = isH ? blockThickness : spanPx;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 15, 10, 0.35)';
+    ctx.fillRect(bx + 2, by + 3, bw, bh);
+
+    const stoneGrad = isH
+      ? ctx.createLinearGradient(0, by, 0, by + bh)
+      : ctx.createLinearGradient(bx, 0, bx + bw, 0);
+    stoneGrad.addColorStop(0, '#8d8476');
+    stoneGrad.addColorStop(0.5, '#6d665b');
+    stoneGrad.addColorStop(1, '#4c463d');
+
+    ctx.fillStyle = stoneGrad;
+    ctx.fillRect(bx, by, bw, bh);
+
+    ctx.strokeStyle = '#2a2219';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(bx, by, bw, bh);
+
+    // Chiseled fracture marks indicating solid stone lockout.
+    ctx.strokeStyle = 'rgba(34, 26, 19, 0.68)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    if (isH) {
+      ctx.moveTo(bx + bw * 0.25, by + 3);
+      ctx.lineTo(bx + bw * 0.45, by + bh * 0.55);
+      ctx.lineTo(bx + bw * 0.38, by + bh - 3);
+      ctx.moveTo(bx + bw * 0.72, by + 4);
+      ctx.lineTo(bx + bw * 0.6, by + bh - 4);
+    } else {
+      ctx.moveTo(bx + 3, by + bh * 0.28);
+      ctx.lineTo(bx + bw * 0.55, by + bh * 0.48);
+      ctx.lineTo(bx + bw - 3, by + bh * 0.38);
+      ctx.moveTo(bx + 4, by + bh * 0.72);
+      ctx.lineTo(bx + bw - 4, by + bh * 0.62);
+    }
+    ctx.stroke();
+
+    // Inner brass clamp rim on the exposed face.
+    ctx.fillStyle = RAIL_COLORS.brassMid;
+    if (isH) {
+      if (minT > 0.01) ctx.fillRect(bx - 2, by - 1, 4, bh + 2);
+      if (maxT < 0.99) ctx.fillRect(bx + bw - 2, by - 1, 4, bh + 2);
+    } else {
+      if (minT > 0.01) ctx.fillRect(bx - 1, by - 2, bw + 2, 4);
+      if (maxT < 0.99) ctx.fillRect(bx - 1, by + bh - 2, bw + 2, 4);
+    }
+    ctx.restore();
   }
 
   _drawEndCap(ctx, ex, ey, dirX, dirY) {

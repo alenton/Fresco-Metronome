@@ -368,7 +368,9 @@ export class ScaffoldPlatform {
     ctx.stroke();
 
     // 4. Compact Cadence & Sync Telemetry Plaque mounted cleanly beneath travel zone.
-    this._renderCadenceBadge(ctx, ax, ay + this.amplitude + 36, metronome);
+    const badgeY =
+      this.axis === 'horizontal' ? ay + this.height * 0.5 + 32 : ay + this.amplitude + 36;
+    this._renderCadenceBadge(ctx, ax, badgeY, metronome);
 
     ctx.restore();
   }

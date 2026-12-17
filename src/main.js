@@ -2,10 +2,9 @@ import { Soundscape } from './audio/Soundscape.js';
 import { GameLoop } from './core/gameLoop.js';
 import { GAME_STATES, GameStateMachine } from './core/stateMachine.js';
 import { CanvasViewport, LOGICAL_WIDTH } from './core/viewport.js';
-import { ChargedNode, NODE_CHARGE } from './entities/Node.js';
-import { ScaffoldPlatform } from './entities/Platform.js';
-import { RAIL_ORIENTATION, RailNetwork } from './entities/Rail.js';
+import { NODE_CHARGE } from './entities/Node.js';
 import { SlideController } from './input/slideController.js';
+import { CAMPAIGN_LEVELS, getLevelConfig, loadLevel } from './levels/levelData.js';
 import { BackgroundRenderer } from './render/backgroundRenderer.js';
 import {
   renderGameOverOverlay,
@@ -83,15 +82,6 @@ class FrescoMetronomeApp {
         }
       },
     });
-    this.railNetwork = this._createPreviewRailNetwork();
-    this.nodes = this._createPreviewNodes(this.railNetwork);
-    this.platforms = this._createPreviewPlatforms();
-
-    this.stateMachine = new GameStateMachine({
-      initialState: GAME_STATES.TITLE,
-      context: this,
-      handlers: this._buildStateHandlers(),
-    });
 
     this.chargeHazard = new ChargeHazardSystem({
       onShortCircuit: (violation) => {
@@ -115,16 +105,20 @@ class FrescoMetronomeApp {
         }
       },
     });
-    this.plasterSystem.reset(this.railNetwork);
 
     this._prevNearMissMap = new Map();
+    this.railNetwork = null;
+    this.nodes = [];
+    this.platforms = [];
+    this.tutorialCues = [];
 
     this.slideController = new SlideController({
       canvas,
       viewport: this.viewport,
-      railNetwork: this.railNetwork,
-      nodes: this.nodes,
+      railNetwork: null,
+      nodes: [],
       isActive: () =>
+        this.stateMachine &&
         this.stateMachine.state === GAME_STATES.PLAYING &&
         !this.chargeHazard.isDischarging() &&
         !this.plasterSystem.isOverwhelming(),
@@ -160,6 +154,14 @@ class FrescoMetronomeApp {
           );
         }
       },
+    });
+
+    this.loadLevelByIndex(0);
+
+    this.stateMachine = new GameStateMachine({
+      initialState: GAME_STATES.TITLE,
+      context: this,
+      handlers: this._buildStateHandlers(),
     });
 
     this.gameLoop = new GameLoop({
@@ -223,68 +225,42 @@ class FrescoMetronomeApp {
     document.removeEventListener('visibilitychange', this._boundVisibilityPause);
   }
 
-  _createPreviewRailNetwork() {
-    return new RailNetwork({
-      segments: [
-        { id: 'rail-upper', type: RAIL_ORIENTATION.HORIZONTAL, x1: 320, y1: 300, x2: 960, y2: 300 },
-        { id: 'rail-middle', type: RAIL_ORIENTATION.HORIZONTAL, x1: 370, y1: 410, x2: 910, y2: 410 },
-        { id: 'rail-lower', type: RAIL_ORIENTATION.HORIZONTAL, x1: 320, y1: 520, x2: 960, y2: 520 },
-        { id: 'bridge-left', type: RAIL_ORIENTATION.VERTICAL, x1: 490, y1: 300, x2: 490, y2: 520 },
-        { id: 'bridge-right', type: RAIL_ORIENTATION.VERTICAL, x1: 790, y1: 300, x2: 790, y2: 520 },
-      ],
-      autoJunctions: true,
-    });
-  }
+  /**
+   * Loads and validates a level configuration into active workshop systems.
+   * @param {number} levelIndex
+   * @param {Object | null} [explicitConfig]
+   */
+  loadLevelByIndex(levelIndex = 0, explicitConfig = null) {
+    const config = explicitConfig || getLevelConfig(levelIndex);
+    const bundle = loadLevel(config);
 
-  _createPreviewNodes(railNetwork) {
-    return [
-      new ChargedNode({
-        id: 'node-pos-upper',
-        charge: NODE_CHARGE.POSITIVE,
-        railId: 'rail-upper',
-        t: 0.18,
-        slotNumber: 1,
-        railNetwork,
-      }),
-      new ChargedNode({
-        id: 'node-neg-middle',
-        charge: NODE_CHARGE.NEGATIVE,
-        railId: 'rail-middle',
-        t: 0.5,
-        slotNumber: 2,
-        railNetwork,
-      }),
-      new ChargedNode({
-        id: 'node-pos-lower',
-        charge: NODE_CHARGE.POSITIVE,
-        railId: 'rail-lower',
-        t: 0.82,
-        slotNumber: 3,
-        railNetwork,
-      }),
-    ];
-  }
+    this.levelBundle = bundle;
+    this.railNetwork = bundle.railNetwork;
+    this.nodes = bundle.nodes;
+    this.platforms = bundle.platforms;
+    this.tutorialCues = bundle.tutorialCues;
 
-  _createPreviewPlatforms() {
-    return [
-      new ScaffoldPlatform({
-        id: 'platform-west',
-        label: 'West Wing',
-        anchorX: 256,
-        anchorY: 388,
-        freqRailIds: ['rail-upper', 'bridge-left'],
-        phaseRailIds: ['rail-middle', 'bridge-left'],
-      }),
-      new ScaffoldPlatform({
-        id: 'platform-east',
-        label: 'East Wing',
-        anchorX: 1024,
-        anchorY: 388,
-        freqRailIds: ['rail-lower', 'bridge-right'],
-        phaseRailIds: ['rail-middle', 'bridge-right'],
-        initialPhase: 0.35,
-      }),
-    ];
+    this.session.levelIndex = Math.max(0, levelIndex);
+    this.session.totalLevels = Math.max(7, CAMPAIGN_LEVELS.length);
+    this.session.levelName = bundle.meta.name;
+    this.session.levelTitle = bundle.meta.title;
+    this.session.levelSubtitle = bundle.meta.subtitle;
+    this.session.requiredSyncDuration = bundle.meta.requiredSyncDuration;
+    this.session.playTime = 0;
+    this.session.failureReason = '';
+
+    this.metronome.configure(bundle.metronomeConfig);
+    this.plasterSystem.configure(this.railNetwork, bundle.plasterConfig);
+    this.chargeHazard.reset();
+    this.particles.reset();
+    this._prevNearMissMap.clear();
+
+    if (this.slideController) {
+      this.slideController.setLevelData({
+        railNetwork: this.railNetwork,
+        nodes: this.nodes,
+      });
+    }
   }
 
   _updateNodeResonance() {
@@ -324,38 +300,45 @@ class FrescoMetronomeApp {
       },
       [GAME_STATES.LEVEL_INTRO]: {
         onEnter: ({ payload }) => {
-          this.session.playTime = 0;
-          this.session.failureReason = '';
-          if (this.metronome) {
-            this.metronome.reset();
+          const requestedIndex =
+            payload && typeof payload.levelIndex === 'number'
+              ? payload.levelIndex
+              : this.session.levelIndex;
+
+          if (requestedIndex !== this.session.levelIndex || (payload && payload.reload)) {
+            this.loadLevelByIndex(requestedIndex);
+          } else {
+            this.session.playTime = 0;
+            this.session.failureReason = '';
+            if (this.metronome) {
+              this.metronome.reset();
+            }
+            if (this.chargeHazard) {
+              this.chargeHazard.reset();
+            }
+            if (this.plasterSystem) {
+              this.plasterSystem.reset(this.railNetwork);
+            }
+            if (this.particles) {
+              this.particles.reset();
+            }
+            if (this._prevNearMissMap) {
+              this._prevNearMissMap.clear();
+            }
+            for (const node of this.nodes) {
+              node.resetToHome(this.railNetwork);
+            }
+            for (const platform of this.platforms) {
+              platform.reset();
+            }
+            if (this.slideController) {
+              this.slideController.setLevelData({
+                railNetwork: this.railNetwork,
+                nodes: this.nodes,
+              });
+            }
           }
-          if (this.chargeHazard) {
-            this.chargeHazard.reset();
-          }
-          if (this.plasterSystem) {
-            this.plasterSystem.reset(this.railNetwork);
-          }
-          if (this.particles) {
-            this.particles.reset();
-          }
-          if (this._prevNearMissMap) {
-            this._prevNearMissMap.clear();
-          }
-          for (const node of this.nodes) {
-            node.resetToHome(this.railNetwork);
-          }
-          for (const platform of this.platforms) {
-            platform.reset();
-          }
-          if (this.slideController) {
-            this.slideController.setLevelData({
-              railNetwork: this.railNetwork,
-              nodes: this.nodes,
-            });
-          }
-          if (payload && typeof payload.levelIndex === 'number') {
-            this.session.levelIndex = payload.levelIndex;
-          }
+
           if (payload && payload.levelName) {
             this.session.levelName = payload.levelName;
           }

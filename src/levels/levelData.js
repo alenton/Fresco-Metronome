@@ -1,0 +1,533 @@
+import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../core/viewport.js';
+import { ChargedNode, NODE_CHARGE, normalizeCharge } from '../entities/Node.js';
+import { ScaffoldPlatform } from '../entities/Platform.js';
+import { RAIL_ORIENTATION, RailNetwork, SWITCH_AXIS } from '../entities/Rail.js';
+
+const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+const VALID_OPEN_AXES = new Set(Object.values(SWITCH_AXIS));
+const VALID_RAIL_TYPES = new Set([RAIL_ORIENTATION.HORIZONTAL, RAIL_ORIENTATION.VERTICAL]);
+const MIN_BPM = 30;
+const MAX_BPM = 220;
+const EPS = 2;
+
+export function toRomanNumeral(num) {
+  return ROMAN_NUMERALS[num - 1] || String(num);
+}
+
+/**
+ * Default workshop sandbox layout used prior to level-specific campaign loading.
+ */
+export const DEFAULT_WORKSHOP_LEVEL = Object.freeze({
+  id: 'workshop-preview',
+  number: 1,
+  roman: 'I',
+  name: "Apprentice's Arch",
+  subtitle: 'Synchronize the scaffold to 80 BPM before the lime plaster sets.',
+  requiredSyncDuration: 3.5,
+  baseBpm: 80,
+  tempoSchedule: [],
+  plaster: {
+    baseDryRate: 0.02,
+    initialSaturation: 0,
+  },
+  autoJunctions: true,
+  rails: [
+    { id: 'rail-upper', type: RAIL_ORIENTATION.HORIZONTAL, x1: 320, y1: 300, x2: 960, y2: 300 },
+    { id: 'rail-middle', type: RAIL_ORIENTATION.HORIZONTAL, x1: 370, y1: 410, x2: 910, y2: 410 },
+    { id: 'rail-lower', type: RAIL_ORIENTATION.HORIZONTAL, x1: 320, y1: 520, x2: 960, y2: 520 },
+    { id: 'bridge-left', type: RAIL_ORIENTATION.VERTICAL, x1: 490, y1: 300, x2: 490, y2: 520 },
+    { id: 'bridge-right', type: RAIL_ORIENTATION.VERTICAL, x1: 790, y1: 300, x2: 790, y2: 520 },
+  ],
+  junctions: [],
+  nodes: [
+    { id: 'node-pos-upper', charge: NODE_CHARGE.POSITIVE, railId: 'rail-upper', t: 0.18, slotNumber: 1 },
+    { id: 'node-neg-middle', charge: NODE_CHARGE.NEGATIVE, railId: 'rail-middle', t: 0.5, slotNumber: 2 },
+    { id: 'node-pos-lower', charge: NODE_CHARGE.POSITIVE, railId: 'rail-lower', t: 0.82, slotNumber: 3 },
+  ],
+  platforms: [
+    {
+      id: 'platform-west',
+      label: 'West Wing',
+      anchorX: 256,
+      anchorY: 388,
+      freqRailIds: ['rail-upper', 'bridge-left'],
+      phaseRailIds: ['rail-middle', 'bridge-left'],
+    },
+    {
+      id: 'platform-east',
+      label: 'East Wing',
+      anchorX: 1024,
+      anchorY: 388,
+      freqRailIds: ['rail-lower', 'bridge-right'],
+      phaseRailIds: ['rail-middle', 'bridge-right'],
+      initialPhase: 0.35,
+    },
+  ],
+  tutorialCues: [],
+});
+
+/**
+ * Campaign level registry populated across Phases 15-21.
+ */
+export const CAMPAIGN_LEVELS = [];
+
+function projectPointToRailSpec(px, py, rail) {
+  const dx = rail.x2 - rail.x1;
+  const dy = rail.y2 - rail.y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= 0) return Infinity;
+  const t = Math.min(1, Math.max(0, ((px - rail.x1) * dx + (py - rail.y1) * dy) / lenSq));
+  return Math.hypot(px - (rail.x1 + dx * t), py - (rail.y1 + dy * t));
+}
+
+function isFiniteNumber(val) {
+  return typeof val === 'number' && Number.isFinite(val);
+}
+
+function validateTempoEntry(entry, idx, errors) {
+  if (!entry || typeof entry !== 'object') {
+    errors.push(`tempoSchedule[${idx}] must be an object.`);
+    return [];
+  }
+  const bpms = [];
+  if (entry.everySeconds !== undefined) {
+    if (!isFiniteNumber(entry.everySeconds) || entry.everySeconds <= 0) {
+      errors.push(`tempoSchedule[${idx}].everySeconds must be > 0.`);
+    }
+    if (!Array.isArray(entry.sequence) || entry.sequence.length === 0) {
+      errors.push(`tempoSchedule[${idx}].sequence must be a non-empty BPM array.`);
+    } else {
+      entry.sequence.forEach((b, seqIdx) => {
+        if (!isFiniteNumber(b) || b < MIN_BPM || b > MAX_BPM) {
+          errors.push(`tempoSchedule[${idx}].sequence[${seqIdx}] must be in [${MIN_BPM}, ${MAX_BPM}].`);
+        } else {
+          bpms.push(b);
+        }
+      });
+    }
+  } else {
+    if (!isFiniteNumber(entry.atTime) || entry.atTime < 0) {
+      errors.push(`tempoSchedule[${idx}].atTime must be >= 0.`);
+    }
+    if (!isFiniteNumber(entry.bpm) || entry.bpm < MIN_BPM || entry.bpm > MAX_BPM) {
+      errors.push(`tempoSchedule[${idx}].bpm must be in [${MIN_BPM}, ${MAX_BPM}].`);
+    } else {
+      bpms.push(entry.bpm);
+    }
+  }
+  if (entry.rampDuration !== undefined && (!isFiniteNumber(entry.rampDuration) || entry.rampDuration < 0)) {
+    errors.push(`tempoSchedule[${idx}].rampDuration must be >= 0.`);
+  }
+  return bpms;
+}
+
+/**
+ * Validates a declarative level configuration object against structural, topological,
+ * and gameplay safety invariants (e.g. non-colliding initial same-charge nodes).
+ * @param {Object} config
+ * @returns {{ valid: boolean, errors: string[], warnings: string[] }}
+ */
+export function validateLevelConfig(config) {
+  const errors = [];
+  const warnings = [];
+
+  if (!config || typeof config !== 'object') {
+    return { valid: false, errors: ['Level configuration must be an object.'], warnings };
+  }
+
+  if (!config.id || typeof config.id !== 'string') {
+    errors.push('Level config requires a non-empty string id.');
+  }
+  if (!Number.isInteger(config.number) || config.number < 1) {
+    errors.push('Level config requires an integer number >= 1.');
+  }
+  if (!config.name || typeof config.name !== 'string') {
+    errors.push('Level config requires a non-empty string name.');
+  }
+  if (
+    config.requiredSyncDuration !== undefined &&
+    (!isFiniteNumber(config.requiredSyncDuration) || config.requiredSyncDuration <= 0)
+  ) {
+    errors.push('requiredSyncDuration must be a positive number.');
+  }
+
+  // Metronome / Tempo checks.
+  const allScheduledBpms = [];
+  if (!isFiniteNumber(config.baseBpm) || config.baseBpm < MIN_BPM || config.baseBpm > MAX_BPM) {
+    errors.push(`baseBpm must be between ${MIN_BPM} and ${MAX_BPM}.`);
+  } else {
+    allScheduledBpms.push(config.baseBpm);
+  }
+  if (config.tempoSchedule !== undefined) {
+    if (!Array.isArray(config.tempoSchedule)) {
+      errors.push('tempoSchedule must be an array.');
+    } else {
+      config.tempoSchedule.forEach((entry, idx) => {
+        allScheduledBpms.push(...validateTempoEntry(entry, idx, errors));
+      });
+    }
+  }
+
+  // Plaster settings checks.
+  if (!config.plaster || typeof config.plaster !== 'object') {
+    errors.push('Level config requires a plaster configuration object.');
+  } else {
+    if (!isFiniteNumber(config.plaster.baseDryRate) || config.plaster.baseDryRate < 0 || config.plaster.baseDryRate > 0.5) {
+      errors.push('plaster.baseDryRate must be in [0, 0.5].');
+    }
+    if (
+      config.plaster.initialSaturation !== undefined &&
+      (!isFiniteNumber(config.plaster.initialSaturation) ||
+        config.plaster.initialSaturation < 0 ||
+        config.plaster.initialSaturation >= 1)
+    ) {
+      errors.push('plaster.initialSaturation must be in [0, 1).');
+    }
+  }
+
+  // Rails & Junctions checks.
+  const seenIds = new Set();
+  const railMap = new Map();
+
+  if (!Array.isArray(config.rails) || config.rails.length === 0) {
+    errors.push('Level config requires a non-empty rails array.');
+  } else {
+    config.rails.forEach((rail, idx) => {
+      if (!rail || typeof rail !== 'object' || !rail.id) {
+        errors.push(`rails[${idx}] requires an id.`);
+        return;
+      }
+      if (seenIds.has(rail.id)) {
+        errors.push(`Duplicate rail/junction id "${rail.id}".`);
+        return;
+      }
+      seenIds.add(rail.id);
+
+      if (!VALID_RAIL_TYPES.has(rail.type)) {
+        errors.push(`rails[${idx}] ("${rail.id}") has invalid type "${rail.type}".`);
+        return;
+      }
+      if (
+        !isFiniteNumber(rail.x1) ||
+        !isFiniteNumber(rail.y1) ||
+        !isFiniteNumber(rail.x2) ||
+        !isFiniteNumber(rail.y2)
+      ) {
+        errors.push(`rails[${idx}] ("${rail.id}") requires finite coordinates x1, y1, x2, y2.`);
+        return;
+      }
+      if (
+        rail.x1 < 0 ||
+        rail.x2 > LOGICAL_WIDTH ||
+        rail.x1 > LOGICAL_WIDTH ||
+        rail.x2 < 0 ||
+        rail.y1 < 0 ||
+        rail.y2 > LOGICAL_HEIGHT ||
+        rail.y1 > LOGICAL_HEIGHT ||
+        rail.y2 < 0
+      ) {
+        errors.push(`rails[${idx}] ("${rail.id}") exceeds 1280x720 bounds.`);
+      }
+
+      if (rail.type === RAIL_ORIENTATION.HORIZONTAL) {
+        if (Math.abs(rail.y2 - rail.y1) > EPS) {
+          errors.push(`Horizontal rail "${rail.id}" must have matching y1 and y2.`);
+        }
+        if (Math.abs(rail.x2 - rail.x1) < 10) {
+          errors.push(`Horizontal rail "${rail.id}" must have non-trivial length.`);
+        }
+      } else {
+        if (Math.abs(rail.x2 - rail.x1) > EPS) {
+          errors.push(`Vertical rail "${rail.id}" must have matching x1 and x2.`);
+        }
+        if (Math.abs(rail.y2 - rail.y1) < 10) {
+          errors.push(`Vertical rail "${rail.id}" must have non-trivial length.`);
+        }
+      }
+
+      if (
+        rail.plasterRateMultiplier !== undefined &&
+        (!isFiniteNumber(rail.plasterRateMultiplier) || rail.plasterRateMultiplier < 0)
+      ) {
+        errors.push(`rails[${idx}].plasterRateMultiplier must be >= 0.`);
+      }
+
+      if (Array.isArray(rail.obstacles)) {
+        rail.obstacles.forEach((obs, oIdx) => {
+          if (
+            !obs ||
+            !isFiniteNumber(obs.minT) ||
+            !isFiniteNumber(obs.maxT) ||
+            obs.minT < 0 ||
+            obs.maxT > 1 ||
+            obs.minT >= obs.maxT
+          ) {
+            errors.push(`rails[${idx}].obstacles[${oIdx}] must have 0 <= minT < maxT <= 1.`);
+          }
+        });
+      }
+
+      railMap.set(rail.id, rail);
+    });
+  }
+
+  if (config.junctions !== undefined) {
+    if (!Array.isArray(config.junctions)) {
+      errors.push('junctions must be an array when provided.');
+    } else {
+      config.junctions.forEach((j, idx) => {
+        if (!j || typeof j !== 'object' || !j.id) {
+          errors.push(`junctions[${idx}] requires an id.`);
+          return;
+        }
+        if (seenIds.has(j.id)) {
+          errors.push(`Duplicate junction id "${j.id}".`);
+          return;
+        }
+        seenIds.add(j.id);
+        if (!isFiniteNumber(j.x) || !isFiniteNumber(j.y)) {
+          errors.push(`junctions[${idx}] ("${j.id}") requires finite x and y.`);
+        }
+        if (j.openAxis !== undefined && !VALID_OPEN_AXES.has(j.openAxis)) {
+          errors.push(`junctions[${idx}] ("${j.id}") has invalid openAxis "${j.openAxis}".`);
+        }
+      });
+    }
+  }
+
+  // Initial Nodes checks.
+  const nodeIds = new Set();
+  let posNodeCount = 0;
+  const validatedNodes = [];
+
+  if (!Array.isArray(config.nodes) || config.nodes.length === 0) {
+    errors.push('Level config requires a non-empty nodes array.');
+  } else {
+    config.nodes.forEach((n, idx) => {
+      if (!n || typeof n !== 'object' || !n.id) {
+        errors.push(`nodes[${idx}] requires an id.`);
+        return;
+      }
+      if (nodeIds.has(n.id)) {
+        errors.push(`Duplicate node id "${n.id}".`);
+        return;
+      }
+      nodeIds.add(n.id);
+
+      let charge;
+      try {
+        charge = normalizeCharge(n.charge);
+      } catch (err) {
+        errors.push(`nodes[${idx}] ("${n.id}"): ${err.message}`);
+        return;
+      }
+      if (charge === NODE_CHARGE.POSITIVE) {
+        posNodeCount += 1;
+      }
+
+      if (!n.railId || !railMap.has(n.railId)) {
+        errors.push(`nodes[${idx}] ("${n.id}") references unknown railId "${n.railId}".`);
+        return;
+      }
+      if (!isFiniteNumber(n.t) || n.t < 0 || n.t > 1) {
+        errors.push(`nodes[${idx}] ("${n.id}") t must be in [0, 1].`);
+        return;
+      }
+
+      const rail = railMap.get(n.railId);
+      if (Array.isArray(rail.obstacles)) {
+        const insideObstacle = rail.obstacles.some((o) => n.t >= o.minT && n.t <= o.maxT);
+        if (insideObstacle) {
+          errors.push(`nodes[${idx}] ("${n.id}") spawns inside a pre-hardened obstacle.`);
+        }
+      }
+
+      validatedNodes.push({ ...n, charge, rail });
+    });
+  }
+
+  // Verify initial node spawns do not immediately short-circuit on same rail or shared touch.
+  for (let i = 0; i < validatedNodes.length; i += 1) {
+    for (let j = i + 1; j < validatedNodes.length; j += 1) {
+      const a = validatedNodes[i];
+      const b = validatedNodes[j];
+      if (a.charge !== b.charge) {
+        continue;
+      }
+      if (a.railId === b.railId) {
+        errors.push(
+          `Initial short-circuit: identically charged nodes "${a.id}" and "${b.id}" share rail "${a.railId}".`
+        );
+        continue;
+      }
+      const ax = a.rail.x1 + (a.rail.x2 - a.rail.x1) * a.t;
+      const ay = a.rail.y1 + (a.rail.y2 - a.rail.y1) * a.t;
+      const bx = b.rail.x1 + (b.rail.x2 - b.rail.x1) * b.t;
+      const by = b.rail.y1 + (b.rail.y2 - b.rail.y1) * b.t;
+      if (
+        projectPointToRailSpec(ax, ay, b.rail) <= 2.5 ||
+        projectPointToRailSpec(bx, by, a.rail) <= 2.5
+      ) {
+        errors.push(
+          `Initial short-circuit: identically charged nodes "${a.id}" and "${b.id}" touch at a shared junction.`
+        );
+      }
+    }
+  }
+
+  if (posNodeCount === 0) {
+    errors.push('Level requires at least one Positive (+) node to drive platform cadence.');
+  }
+
+  // Target Platforms checks.
+  const platIds = new Set();
+  if (!Array.isArray(config.platforms) || config.platforms.length === 0) {
+    errors.push('Level config requires a non-empty platforms array.');
+  } else {
+    config.platforms.forEach((p, idx) => {
+      if (!p || typeof p !== 'object' || !p.id) {
+        errors.push(`platforms[${idx}] requires an id.`);
+        return;
+      }
+      if (platIds.has(p.id)) {
+        errors.push(`Duplicate platform id "${p.id}".`);
+        return;
+      }
+      platIds.add(p.id);
+
+      if (!isFiniteNumber(p.anchorX) || !isFiniteNumber(p.anchorY)) {
+        errors.push(`platforms[${idx}] ("${p.id}") requires finite anchorX and anchorY.`);
+      }
+
+      const minBpm = p.minBpm ?? 50;
+      const maxBpm = p.maxBpm ?? 140;
+      if (!isFiniteNumber(minBpm) || !isFiniteNumber(maxBpm) || minBpm >= maxBpm) {
+        errors.push(`platforms[${idx}] ("${p.id}") requires minBpm < maxBpm.`);
+      } else {
+        for (const targetBpm of allScheduledBpms) {
+          if (targetBpm < minBpm || targetBpm > maxBpm) {
+            warnings.push(
+              `Platform "${p.id}" range [${minBpm}, ${maxBpm}] does not cover tempo ${targetBpm} BPM.`
+            );
+          }
+        }
+      }
+
+      const freqIds = Array.isArray(p.freqRailIds)
+        ? p.freqRailIds
+        : Array.isArray(p.coupledRailIds)
+          ? p.coupledRailIds
+          : [];
+      const phaseIds = Array.isArray(p.phaseRailIds)
+        ? p.phaseRailIds
+        : Array.isArray(p.coupledRailIds)
+          ? p.coupledRailIds
+          : [];
+
+      if (freqIds.length === 0) {
+        errors.push(`platforms[${idx}] ("${p.id}") must specify freqRailIds or coupledRailIds.`);
+      }
+
+      for (const rId of [...freqIds, ...phaseIds]) {
+        if (!railMap.has(rId)) {
+          errors.push(`platforms[${idx}] ("${p.id}") references unknown rail "${rId}".`);
+        }
+      }
+    });
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    warnings,
+  };
+}
+
+/**
+ * Throws an Error with detailed validation failures if config is invalid.
+ * @param {Object} config
+ * @returns {Object} The validated config.
+ */
+export function assertValidLevelConfig(config) {
+  const result = validateLevelConfig(config);
+  if (!result.valid) {
+    throw new Error(
+      `Invalid level configuration "${config?.id || 'unknown'}":\n- ${result.errors.join('\n- ')}`
+    );
+  }
+  return config;
+}
+
+/**
+ * Validates and instantiates live RailNetwork, ChargedNode[], ScaffoldPlatform[],
+ * metronome settings, and plaster configuration from a declarative level config.
+ * @param {Object} config
+ */
+export function loadLevel(config) {
+  assertValidLevelConfig(config);
+
+  const segments = [
+    ...config.rails.map((r) => ({ ...r })),
+    ...(Array.isArray(config.junctions)
+      ? config.junctions.map((j) => ({ ...j, type: RAIL_ORIENTATION.JUNCTION }))
+      : []),
+  ];
+
+  const railNetwork = new RailNetwork({
+    segments,
+    autoJunctions: config.autoJunctions !== false,
+  });
+
+  const nodes = config.nodes.map(
+    (n, idx) =>
+      new ChargedNode({
+        id: n.id,
+        charge: n.charge,
+        railId: n.railId,
+        t: n.t,
+        slotNumber: typeof n.slotNumber === 'number' ? n.slotNumber : idx + 1,
+        railNetwork,
+      })
+  );
+
+  const platforms = config.platforms.map((p) => new ScaffoldPlatform({ ...p }));
+  const roman = config.roman || toRomanNumeral(config.number);
+
+  return {
+    config,
+    meta: {
+      id: config.id,
+      number: config.number,
+      roman,
+      name: config.name,
+      title: config.title || `Level ${roman} · ${config.name}`,
+      subtitle: config.subtitle || '',
+      requiredSyncDuration: config.requiredSyncDuration ?? 3.5,
+    },
+    railNetwork,
+    nodes,
+    platforms,
+    metronomeConfig: {
+      bpm: config.baseBpm,
+      tempoSchedule: Array.isArray(config.tempoSchedule) ? [...config.tempoSchedule] : [],
+    },
+    plasterConfig: {
+      baseDryRate: config.plaster.baseDryRate,
+      initialSaturation: config.plaster.initialSaturation ?? 0,
+    },
+    tutorialCues: Array.isArray(config.tutorialCues) ? [...config.tutorialCues] : [],
+  };
+}
+
+/**
+ * Retrieves a campaign level configuration by 0-based index, or falls back to DEFAULT_WORKSHOP_LEVEL.
+ * @param {number} levelIndex
+ * @returns {Object}
+ */
+export function getLevelConfig(levelIndex = 0) {
+  if (CAMPAIGN_LEVELS.length > 0) {
+    const clamped = Math.min(CAMPAIGN_LEVELS.length - 1, Math.max(0, levelIndex));
+    return CAMPAIGN_LEVELS[clamped];
+  }
+  return DEFAULT_WORKSHOP_LEVEL;
+}

@@ -151,26 +151,47 @@ export class ChargeHazardSystem {
     if (!node || !moveInfo || !railNetwork) {
       return;
     }
-    if (moveInfo.fromRailId !== moveInfo.toRailId) {
-      return;
-    }
-    const seg = railNetwork.getSegment(moveInfo.fromRailId);
-    if (!seg || !Array.isArray(seg.junctionRefs)) {
-      return;
-    }
-    const minT = Math.min(moveInfo.fromT, moveInfo.toT);
-    const maxT = Math.max(moveInfo.fromT, moveInfo.toT);
-    for (const jRef of seg.junctionRefs) {
-      if (jRef.t >= minT - 1e-4 && jRef.t <= maxT + 1e-4) {
-        const connectedIds = railNetwork.getConnectedIds(jRef.junctionId);
-        for (const cid of connectedIds) {
-          if (cid !== seg.id) {
-            this._sweptTouches.push({
-              nodeId: node.id,
-              touchedRailId: cid,
-              x: jRef.x,
-              y: jRef.y,
-            });
+
+    const legs =
+      Array.isArray(moveInfo.legs) && moveInfo.legs.length > 0
+        ? moveInfo.legs
+        : moveInfo.fromRailId === moveInfo.toRailId
+          ? [{ railId: moveInfo.fromRailId, fromT: moveInfo.fromT, toT: moveInfo.toT }]
+          : [];
+
+    for (const leg of legs) {
+      const seg = railNetwork.getSegment(leg.railId);
+      if (!seg) {
+        continue;
+      }
+
+      if (leg.railId !== node.railId) {
+        const pt = seg.getPointAt((leg.fromT + leg.toT) * 0.5);
+        this._sweptTouches.push({
+          nodeId: node.id,
+          touchedRailId: seg.id,
+          x: pt.x,
+          y: pt.y,
+        });
+      }
+
+      if (!Array.isArray(seg.junctionRefs)) {
+        continue;
+      }
+      const minT = Math.min(leg.fromT, leg.toT);
+      const maxT = Math.max(leg.fromT, leg.toT);
+      for (const jRef of seg.junctionRefs) {
+        if (jRef.t >= minT - 1e-4 && jRef.t <= maxT + 1e-4) {
+          const connectedIds = railNetwork.getConnectedIds(jRef.junctionId);
+          for (const cid of connectedIds) {
+            if (cid !== seg.id) {
+              this._sweptTouches.push({
+                nodeId: node.id,
+                touchedRailId: cid,
+                x: jRef.x,
+                y: jRef.y,
+              });
+            }
           }
         }
       }

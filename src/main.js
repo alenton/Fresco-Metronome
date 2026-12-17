@@ -712,6 +712,22 @@ class FrescoMetronomeApp {
     this.soundscape.update(dt, maxWarn);
   }
 
+  /**
+   * Builds the shared top-right audio mute button for non-HUD screens.
+   */
+  _createCornerMuteButton() {
+    return {
+      id: 'toggle-sound',
+      x: 1126,
+      y: 26,
+      w: 112,
+      h: 32,
+      label: this.soundscape.muted ? 'MUTED (M)' : 'SFX ON (M)',
+      variant: 'secondary',
+      onClick: () => this.soundscape.toggleMute(),
+    };
+  }
+
   _getButtonsForState(state) {
     const cx = LOGICAL_WIDTH * 0.5;
     switch (state) {
@@ -748,6 +764,7 @@ class FrescoMetronomeApp {
             variant: 'secondary',
             onClick: () => this.transitionTo(GAME_STATES.LEVEL_SELECT),
           },
+          this._createCornerMuteButton(),
         ];
       }
       case GAME_STATES.LEVEL_SELECT: {
@@ -822,6 +839,7 @@ class FrescoMetronomeApp {
             },
           }
         );
+        buttons.push(this._createCornerMuteButton());
         return buttons;
       }
       case GAME_STATES.LEVEL_INTRO:
@@ -836,6 +854,7 @@ class FrescoMetronomeApp {
             variant: 'primary',
             onClick: () => this.transitionTo(GAME_STATES.PLAYING),
           },
+          this._createCornerMuteButton(),
         ];
       case GAME_STATES.PLAYING:
         return [

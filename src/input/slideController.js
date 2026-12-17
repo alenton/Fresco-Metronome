@@ -192,12 +192,16 @@ export class SlideController {
       return false;
     }
 
-    // Check top-most visual priority (hovered/selected first, then reverse array order).
+    // Prioritize unlocked interactive nodes over locked nodes when opposite charges overlap.
     let hitIndex = -1;
+    let bestPriority = -1;
     for (let i = this.nodes.length - 1; i >= 0; i -= 1) {
-      if (this.nodes[i].containsPoint(point.x, point.y)) {
+      const candidate = this.nodes[i];
+      if (!candidate.containsPoint(point.x, point.y)) continue;
+      const priority = (candidate.isLocked ? 0 : 4) + (candidate.isSelected ? 2 : 0);
+      if (priority > bestPriority) {
+        bestPriority = priority;
         hitIndex = i;
-        break;
       }
     }
     if (hitIndex < 0) {
@@ -394,6 +398,7 @@ export class SlideController {
     const startT = node.t;
     const startX = node.x;
     const startY = node.y;
+    const legs = [];
 
     for (let hop = 0; hop < 2; hop += 1) {
       const seg = this.railNetwork.getSegment(node.railId);
@@ -401,11 +406,20 @@ export class SlideController {
         break;
       }
 
+      const legFromT = node.t;
       const currProj = seg.projectPoint(targetX, targetY);
       const turn = this._findBestPointerTurn(seg, node.t, currProj, targetX, targetY);
 
       if (turn) {
         const clampedToJunction = clampTargetTForObstacles(seg, node.t, turn.jRef.t);
+        if (Math.abs(clampedToJunction - legFromT) > 1e-4) {
+          legs.push({
+            railId: seg.id,
+            fromT: legFromT,
+            toT: clampedToJunction,
+            distance: Math.abs(clampedToJunction - legFromT) * seg.length,
+          });
+        }
         if (Math.abs(clampedToJunction - turn.jRef.t) <= 1e-4) {
           node.snapToRail(this.railNetwork, turn.nextSeg.id, turn.nextEntryT);
           continue;
@@ -415,12 +429,20 @@ export class SlideController {
       }
 
       const clampedT = clampTargetTForObstacles(seg, node.t, currProj.t);
+      if (Math.abs(clampedT - legFromT) > 1e-4) {
+        legs.push({
+          railId: seg.id,
+          fromT: legFromT,
+          toT: clampedT,
+          distance: Math.abs(clampedT - legFromT) * seg.length,
+        });
+      }
       node.snapToRail(this.railNetwork, seg.id, clampedT);
       break;
     }
 
     const distance = Math.hypot(node.x - startX, node.y - startY);
-    this._emitMoveIfChanged(node, startRailId, startT, startX, startY, distance);
+    this._emitMoveIfChanged(node, startRailId, startT, startX, startY, distance, legs);
     return distance;
   }
 
@@ -447,6 +469,7 @@ export class SlideController {
     const startT = node.t;
     const startX = node.x;
     const startY = node.y;
+    const legs = [];
 
     const isH = seg.type === RAIL_ORIENTATION.HORIZONTAL;
     const primaryDir = Math.sign(isH ? dirX : dirY);
@@ -468,16 +491,40 @@ export class SlideController {
           // Pure perpendicular input near a junction glides smoothly into the intersection.
           const deltaT = Math.sign(junctionMatch.jRef.t - node.t) * (stepDistance / seg.length);
           const nextT = clampTargetTForObstacles(seg, node.t, node.t + deltaT);
+          if (Math.abs(nextT - node.t) > 1e-4) {
+            legs.push({
+              railId: seg.id,
+              fromT: node.t,
+              toT: nextT,
+              distance: Math.abs(nextT - node.t) * seg.length,
+            });
+          }
           node.snapToRail(this.railNetwork, seg.id, nextT);
         } else if (distToJunction <= stepDistance + 1.5) {
           // Enter junction and continue remaining distance along the perpendicular rail.
           const clampedJunctionT = clampTargetTForObstacles(seg, node.t, junctionMatch.jRef.t);
+          if (Math.abs(clampedJunctionT - node.t) > 1e-4) {
+            legs.push({
+              railId: seg.id,
+              fromT: node.t,
+              toT: clampedJunctionT,
+              distance: Math.abs(clampedJunctionT - node.t) * seg.length,
+            });
+          }
           if (Math.abs(clampedJunctionT - junctionMatch.jRef.t) <= 1e-4) {
             const remainingDist = Math.max(0, stepDistance - distToJunction);
             const nextSeg = junctionMatch.nextSeg;
             const entryT = junctionMatch.nextEntryT;
             const deltaT = nextSeg.length > 0 ? (perpDir * remainingDist) / nextSeg.length : 0;
             const nextT = clampTargetTForObstacles(nextSeg, entryT, entryT + deltaT);
+            if (Math.abs(nextT - entryT) > 1e-4) {
+              legs.push({
+                railId: nextSeg.id,
+                fromT: entryT,
+                toT: nextT,
+                distance: Math.abs(nextT - entryT) * nextSeg.length,
+              });
+            }
             node.snapToRail(this.railNetwork, nextSeg.id, nextT);
           } else {
             node.snapToRail(this.railNetwork, seg.id, clampedJunctionT);
@@ -485,11 +532,19 @@ export class SlideController {
         } else if (primaryDir !== 0) {
           const deltaT = (primaryDir * stepDistance) / seg.length;
           const nextT = clampTargetTForObstacles(seg, node.t, node.t + deltaT);
+          if (Math.abs(nextT - node.t) > 1e-4) {
+            legs.push({
+              railId: seg.id,
+              fromT: node.t,
+              toT: nextT,
+              distance: Math.abs(nextT - node.t) * seg.length,
+            });
+          }
           node.snapToRail(this.railNetwork, seg.id, nextT);
         }
 
         const distance = Math.hypot(node.x - startX, node.y - startY);
-        this._emitMoveIfChanged(node, startRailId, startT, startX, startY, distance);
+        this._emitMoveIfChanged(node, startRailId, startT, startX, startY, distance, legs);
         return distance;
       }
     }
@@ -497,11 +552,19 @@ export class SlideController {
     if (primaryDir !== 0) {
       const deltaT = (primaryDir * stepDistance) / seg.length;
       const nextT = clampTargetTForObstacles(seg, node.t, node.t + deltaT);
+      if (Math.abs(nextT - node.t) > 1e-4) {
+        legs.push({
+          railId: seg.id,
+          fromT: node.t,
+          toT: nextT,
+          distance: Math.abs(nextT - node.t) * seg.length,
+        });
+      }
       node.snapToRail(this.railNetwork, seg.id, nextT);
     }
 
     const distance = Math.hypot(node.x - startX, node.y - startY);
-    this._emitMoveIfChanged(node, startRailId, startT, startX, startY, distance);
+    this._emitMoveIfChanged(node, startRailId, startT, startX, startY, distance, legs);
     return distance;
   }
 
@@ -594,7 +657,12 @@ export class SlideController {
         }
 
         const entryProj = candSeg.projectPoint(jRef.x, jRef.y);
-        const hasRoom = perpDir < 0 ? entryProj.t > 0.01 : entryProj.t < 0.99;
+        const testTarget = clampTargetTForObstacles(
+          candSeg,
+          entryProj.t,
+          perpDir < 0 ? 0 : 1
+        );
+        const hasRoom = Math.abs(testTarget - entryProj.t) > 0.005;
         if (!hasRoom) {
           continue;
         }
@@ -613,7 +681,7 @@ export class SlideController {
     return bestMatch;
   }
 
-  _emitMoveIfChanged(node, fromRailId, fromT, fromX, fromY, distance) {
+  _emitMoveIfChanged(node, fromRailId, fromT, fromX, fromY, distance, legs = []) {
     if (distance > 0.001 && typeof this.onNodeMoved === 'function') {
       this.onNodeMoved(node, {
         fromRailId,
@@ -625,6 +693,7 @@ export class SlideController {
         toX: node.x,
         toY: node.y,
         distance,
+        legs,
       });
     }
   }

@@ -578,7 +578,7 @@ export const LEVEL_5_CROSS_RAIL_LATTICE = Object.freeze({
   baseBpm: 112,
   tempoSchedule: [],
   plaster: {
-    baseDryRate: 0.015,
+    baseDryRate: 0.02,
     initialSaturation: 0,
   },
   autoJunctions: true,
@@ -818,7 +818,7 @@ export const LEVEL_6_RAPID_FRESCO = Object.freeze({
       y1: 385,
       x2: 640,
       y2: 444,
-      plasterRateMultiplier: 1.1,
+      plasterRateMultiplier: 0.68,
       obstacles: [{ minT: 0.68, maxT: 1.0 }],
     },
   ],
@@ -1014,7 +1014,7 @@ export const LEVEL_7_GRAND_CUPOLA = Object.freeze({
       y1: 278,
       x2: 640,
       y2: 548,
-      plasterRateMultiplier: 0.78,
+      plasterRateMultiplier: 0.65,
       obstacles: [{ minT: 0.42, maxT: 0.58 }],
     },
     {

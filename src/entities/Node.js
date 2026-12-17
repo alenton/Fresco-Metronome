@@ -61,6 +61,26 @@ function hashIdToPhase(id) {
   return (hash * Math.PI) / 180;
 }
 
+function traceMedallionShape(ctx, radius, isPositive, yOffset = 0) {
+  ctx.beginPath();
+  if (isPositive) {
+    ctx.arc(0, yOffset, radius, 0, Math.PI * 2);
+    return;
+  }
+  // Distinct chamfered octagonal shield profile for negative polarity (shape-differentiated accessibility).
+  const cut = radius * 0.42;
+  const r = radius * 0.98;
+  ctx.moveTo(-r + cut, yOffset - r);
+  ctx.lineTo(r - cut, yOffset - r);
+  ctx.lineTo(r, yOffset - r + cut);
+  ctx.lineTo(r, yOffset + r - cut);
+  ctx.lineTo(r - cut, yOffset + r);
+  ctx.lineTo(-r + cut, yOffset + r);
+  ctx.lineTo(-r, yOffset + r - cut);
+  ctx.lineTo(-r, yOffset - r + cut);
+  ctx.closePath();
+}
+
 /**
  * Represents a movable charged mosaic tile ('+' Sun-Gold or '-' Lapis-Lazuli)
  * snapped to a RailNetwork segment with glow halos and tactile Renaissance tesserae.
@@ -288,8 +308,7 @@ export class ChargedNode {
 
     // 2. Soft drop shadow onto the underlying rail track.
     ctx.fillStyle = this.isDragging ? 'rgba(18, 13, 8, 0.48)' : 'rgba(18, 13, 8, 0.36)';
-    ctx.beginPath();
-    ctx.arc(0, this.isDragging ? 5.5 : 3.5, r + 1.5, 0, Math.PI * 2);
+    traceMedallionShape(ctx, r + 1.5, isPositive, this.isDragging ? 5.5 : 3.5);
     ctx.fill();
 
     // 3. Keyboard selection reticle & hover/drag focus ring.
@@ -298,8 +317,7 @@ export class ChargedNode {
       ctx.strokeStyle = theme.focusRing;
       ctx.lineWidth = 1.6;
       ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      ctx.arc(0, 0, r + 6.5, 0, Math.PI * 2);
+      traceMedallionShape(ctx, r + 6.5, isPositive, 0);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.restore();
@@ -308,24 +326,23 @@ export class ChargedNode {
     if (this.isDragging || this.isHovered) {
       ctx.strokeStyle = theme.focusRing;
       ctx.lineWidth = this.isDragging ? 2.2 : 1.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, r + 4, 0, Math.PI * 2);
+      traceMedallionShape(ctx, r + 4, isPositive, 0);
       ctx.stroke();
     }
 
-    // 4. Outer metallic medallion rim (warm brass for '+', cool pewter-steel for '-').
+    // 4. Outer metallic medallion rim (circular brass sun for '+', octagonal steel shield for '-').
     const rimGrad = ctx.createLinearGradient(-r, -r, r, r);
     rimGrad.addColorStop(0, theme.rimLight);
     rimGrad.addColorStop(0.5, theme.rimMid);
     rimGrad.addColorStop(1, theme.rimDark);
 
     ctx.fillStyle = rimGrad;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    traceMedallionShape(ctx, r, isPositive, 0);
     ctx.fill();
 
     ctx.strokeStyle = theme.outline;
     ctx.lineWidth = 1.6;
+    traceMedallionShape(ctx, r, isPositive, 0);
     ctx.stroke();
 
     // 5. Interior mosaic tesserae inlay (distinct geometry per polarity).
@@ -340,7 +357,14 @@ export class ChargedNode {
     ctx.strokeStyle = 'rgba(255, 250, 232, 0.38)';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.arc(0, 0, mosaicR - 1, Math.PI * 1.05, Math.PI * 1.68);
+    if (isPositive) {
+      ctx.arc(0, 0, mosaicR - 1, Math.PI * 1.05, Math.PI * 1.68);
+    } else {
+      const hr = mosaicR * 0.92;
+      ctx.moveTo(-hr, -hr * 0.25);
+      ctx.lineTo(-hr * 0.55, -hr);
+      ctx.lineTo(hr * 0.45, -hr);
+    }
     ctx.stroke();
 
     // 7. Central polarity boss and crisp '+' or '-' symbol.
@@ -351,8 +375,7 @@ export class ChargedNode {
       ctx.strokeStyle = 'rgba(182, 174, 158, 0.92)';
       ctx.lineWidth = 3;
       ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      ctx.arc(0, 0, r + 1.5, 0, Math.PI * 2);
+      traceMedallionShape(ctx, r + 1.5, isPositive, 0);
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -420,10 +443,9 @@ export class ChargedNode {
   }
 
   _drawLapisMosaic(ctx, mosaicR, theme) {
-    // Deep lapis-lazuli inlaid square/diamond tessera pattern clipped inside circular bezel.
+    // Deep lapis-lazuli inlaid square/diamond tessera pattern clipped inside octagonal shield.
     ctx.save();
-    ctx.beginPath();
-    ctx.arc(0, 0, mosaicR, 0, Math.PI * 2);
+    traceMedallionShape(ctx, mosaicR, false, 0);
     ctx.clip();
 
     ctx.fillStyle = theme.grout;

@@ -396,9 +396,29 @@ export class ScaffoldPlatform {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
+    // Colorblind status icon badge at top-right corner of the plaque (checkmark on lock, diamond on BPM match).
+    if (this.isLockedInSync) {
+      ctx.strokeStyle = '#8ee9aa';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(x0 + badgeW - 13, y0 + 8.5);
+      ctx.lineTo(x0 + badgeW - 10, y0 + 11.5);
+      ctx.lineTo(x0 + badgeW - 5, y0 + 5.5);
+      ctx.stroke();
+    } else if (this.isFreqMatched) {
+      ctx.fillStyle = '#ffe18c';
+      ctx.beginPath();
+      ctx.moveTo(x0 + badgeW - 9, y0 + 4.5);
+      ctx.lineTo(x0 + badgeW - 5, y0 + 8.5);
+      ctx.lineTo(x0 + badgeW - 9, y0 + 12.5);
+      ctx.lineTo(x0 + badgeW - 13, y0 + 8.5);
+      ctx.closePath();
+      ctx.fill();
+    }
+
     ctx.fillStyle = 'rgba(232, 196, 116, 0.85)';
     ctx.font = '600 9px "Segoe UI", system-ui, -apple-system, sans-serif';
-    ctx.fillText(this.label.toUpperCase(), cx, y0 + 8.5);
+    ctx.fillText(this.label.toUpperCase(), cx - (this.isLockedInSync || this.isFreqMatched ? 4 : 0), y0 + 8.5);
 
     const bpmText = this.hasFreqDriver ? `${Math.round(this.effectiveBpm)} BPM` : 'NO + NODE';
     ctx.fillStyle = this.isLockedInSync
@@ -420,11 +440,21 @@ export class ScaffoldPlatform {
     ctx.fillRect(cx - 0.75, needleY - 3, 1.5, 6);
 
     if (metronome && this.hasFreqDriver) {
-      const diff = Math.max(-35, Math.min(35, this.effectiveBpm - metronome.currentBpm));
+      const rawDiff = this.effectiveBpm - metronome.currentBpm;
+      const diff = Math.max(-35, Math.min(35, rawDiff));
       const pipX = cx + (diff / 35) * (barW * 0.45);
       ctx.fillStyle = this.isFreqMatched ? '#ffe18c' : '#e08458';
       ctx.beginPath();
-      ctx.arc(pipX, needleY, 2.7, 0, Math.PI * 2);
+      if (this.isFreqMatched) {
+        ctx.arc(pipX, needleY, 2.7, 0, Math.PI * 2);
+      } else {
+        // Directional chevron pointing toward target center for non-color tuning clarity.
+        const dir = rawDiff < 0 ? 1 : -1;
+        ctx.moveTo(pipX + dir * 3.5, needleY);
+        ctx.lineTo(pipX - dir * 2.5, needleY - 3);
+        ctx.lineTo(pipX - dir * 2.5, needleY + 3);
+        ctx.closePath();
+      }
       ctx.fill();
     }
 

@@ -409,7 +409,21 @@ function drawIllustrationNode(ctx, x, y, symbol, fill, core, stroke) {
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(x, y, 16, 0, Math.PI * 2);
+  if (symbol === '+') {
+    ctx.arc(x, y, 16, 0, Math.PI * 2);
+  } else {
+    const r = 15.5;
+    const cut = 6.5;
+    ctx.moveTo(x - r + cut, y - r);
+    ctx.lineTo(x + r - cut, y - r);
+    ctx.lineTo(x + r, y - r + cut);
+    ctx.lineTo(x + r, y + r - cut);
+    ctx.lineTo(x + r - cut, y + r);
+    ctx.lineTo(x - r + cut, y + r);
+    ctx.lineTo(x - r, y + r - cut);
+    ctx.lineTo(x - r, y - r + cut);
+    ctx.closePath();
+  }
   ctx.fill();
   ctx.stroke();
 

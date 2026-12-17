@@ -220,26 +220,34 @@ export class PlasterSystem {
       return;
     }
 
-    const railId = moveInfo.toRailId;
-    const seg = railNetwork.getSegment(railId);
-    const entry = this.rails.get(railId);
-    if (!seg || !entry || seg.length <= 0 || moveInfo.distance <= 0.1) {
-      return;
+    const legs =
+      Array.isArray(moveInfo.legs) && moveInfo.legs.length > 0
+        ? moveInfo.legs
+        : [{ railId: moveInfo.toRailId, distance: moveInfo.distance }];
+
+    let maxWipedSat = 0;
+    for (const leg of legs) {
+      const seg = railNetwork.getSegment(leg.railId);
+      const entry = this.rails.get(leg.railId);
+      if (!seg || !entry || seg.length <= 0 || leg.distance <= 0.1) {
+        continue;
+      }
+
+      const wipeAmount = (leg.distance / seg.length) * this.wipeFactor;
+      const prevSat = entry.saturation;
+      entry.saturation = Math.max(0, prevSat - wipeAmount);
+      entry.lastWipeTime = this._elapsed;
+      seg.plasterProgress = entry.saturation;
+      maxWipedSat = Math.max(maxWipedSat, prevSat);
     }
 
-    const wipeAmount = (moveInfo.distance / seg.length) * this.wipeFactor;
-    const prevSat = entry.saturation;
-    entry.saturation = Math.max(0, prevSat - wipeAmount);
-    entry.lastWipeTime = this._elapsed;
-    seg.plasterProgress = entry.saturation;
-
-    if (prevSat > 0.04 && this.splashes.length < 48) {
+    if (maxWipedSat > 0.04 && this.splashes.length < 48) {
       this.splashes.push({
         x: node.x,
         y: node.y,
         age: 0,
         duration: 0.42,
-        radius: 12 + Math.min(10, prevSat * 14),
+        radius: 12 + Math.min(10, maxWipedSat * 14),
       });
     }
   }

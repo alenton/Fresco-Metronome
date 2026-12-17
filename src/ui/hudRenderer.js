@@ -288,6 +288,19 @@ export function renderWorkshopHud(
   if (moistureRatio > 0.005) {
     ctx.fillStyle = moistColor;
     ctx.fillRect(moistBarX, moistBarY, moistBarW * moistureRatio, moistBarH);
+
+    // Diagonal warning tick pattern when plaster approaches hardening threshold (colorblind cue).
+    if (peakSat >= 0.7) {
+      ctx.strokeStyle = 'rgba(24, 18, 12, 0.55)';
+      ctx.lineWidth = 1.2;
+      const fillW = moistBarW * moistureRatio;
+      ctx.beginPath();
+      for (let tx = 4; tx < fillW - 2; tx += 8) {
+        ctx.moveTo(moistBarX + tx, moistBarY + moistBarH);
+        ctx.lineTo(moistBarX + tx + 4, moistBarY);
+      }
+      ctx.stroke();
+    }
   }
   ctx.strokeStyle = peakSat >= 0.75 ? '#ffae94' : 'rgba(201, 152, 63, 0.65)';
   ctx.lineWidth = 1;

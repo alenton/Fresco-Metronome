@@ -348,7 +348,17 @@ export function renderLevelIntroScreen(
 
 export function renderPlayingStage(
   ctx,
-  { elapsed, dpr = 1, levelTitle, playTime, fixedHz, buttons, hoveredButtonId, backgroundRenderer = null }
+  {
+    elapsed,
+    dpr = 1,
+    levelTitle,
+    playTime,
+    fixedHz,
+    buttons,
+    hoveredButtonId,
+    backgroundRenderer = null,
+    railNetwork = null,
+  }
 ) {
   drawAtelierBackdrop(ctx, elapsed, { dpr, backgroundRenderer });
 
@@ -380,15 +390,9 @@ export function renderPlayingStage(
   ctx.fillText(`${fixedHz} Hz FIXED STEP  ·  ACTIVE`, LOGICAL_WIDTH * 0.5 + 108, 62);
   ctx.restore();
 
-  // Subtle architectural rigging frame marking the central scaffold work zone without obscuring the dome.
-  ctx.save();
-  ctx.strokeStyle = 'rgba(44, 32, 21, 0.22)';
-  ctx.lineWidth = 1.2;
-  ctx.setLineDash([8, 8]);
-  traceChamferRect(ctx, LOGICAL_WIDTH * 0.5, 414, 824, 412, 16);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.restore();
+  if (railNetwork) {
+    railNetwork.render(ctx);
+  }
 
   drawFooterPlate(ctx, 'P or ESC: PAUSE   ·   R: RESTART LEVEL');
 

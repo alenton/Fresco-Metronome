@@ -1,6 +1,7 @@
 import { GameLoop } from './core/gameLoop.js';
 import { GAME_STATES, GameStateMachine } from './core/stateMachine.js';
 import { CanvasViewport, LOGICAL_WIDTH } from './core/viewport.js';
+import { RAIL_ORIENTATION, RailNetwork } from './entities/Rail.js';
 import { BackgroundRenderer } from './render/backgroundRenderer.js';
 import {
   renderGameOverOverlay,
@@ -61,6 +62,7 @@ class FrescoMetronomeApp {
       frameEls,
     });
     this.backgroundRenderer = new BackgroundRenderer();
+    this.railNetwork = this._createPreviewRailNetwork();
 
     this.stateMachine = new GameStateMachine({
       initialState: GAME_STATES.TITLE,
@@ -116,6 +118,19 @@ class FrescoMetronomeApp {
     this.canvas.removeEventListener('click', this._boundClick);
     window.removeEventListener('keydown', this._boundKeyDown);
     document.removeEventListener('visibilitychange', this._boundVisibilityPause);
+  }
+
+  _createPreviewRailNetwork() {
+    return new RailNetwork({
+      segments: [
+        { id: 'rail-upper', type: RAIL_ORIENTATION.HORIZONTAL, x1: 320, y1: 300, x2: 960, y2: 300 },
+        { id: 'rail-middle', type: RAIL_ORIENTATION.HORIZONTAL, x1: 370, y1: 410, x2: 910, y2: 410 },
+        { id: 'rail-lower', type: RAIL_ORIENTATION.HORIZONTAL, x1: 320, y1: 520, x2: 960, y2: 520 },
+        { id: 'bridge-left', type: RAIL_ORIENTATION.VERTICAL, x1: 490, y1: 300, x2: 490, y2: 520 },
+        { id: 'bridge-right', type: RAIL_ORIENTATION.VERTICAL, x1: 790, y1: 300, x2: 790, y2: 520 },
+      ],
+      autoJunctions: true,
+    });
   }
 
   _buildStateHandlers() {
@@ -186,6 +201,7 @@ class FrescoMetronomeApp {
             buttons: this._getButtonsForState(GAME_STATES.PLAYING),
             hoveredButtonId: this._hoveredButtonId,
             backgroundRenderer: this.backgroundRenderer,
+            railNetwork: this.railNetwork,
           });
         },
       },
@@ -200,6 +216,7 @@ class FrescoMetronomeApp {
             buttons: [],
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
+            railNetwork: this.railNetwork,
           });
           renderPauseOverlay(ctx, {
             playTime: this.session.playTime,
@@ -219,6 +236,7 @@ class FrescoMetronomeApp {
             buttons: [],
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
+            railNetwork: this.railNetwork,
           });
           renderLevelClearOverlay(ctx, {
             levelTitle: this.session.levelTitle,
@@ -244,6 +262,7 @@ class FrescoMetronomeApp {
             buttons: [],
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
+            railNetwork: this.railNetwork,
           });
           renderGameOverOverlay(ctx, {
             reason: this.session.failureReason,

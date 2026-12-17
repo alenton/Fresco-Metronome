@@ -278,9 +278,161 @@ export const LEVEL_2_NAVE_SCAFFOLDS = Object.freeze({
 });
 
 /**
+ * Level 3 — Split-Lane Vaults:
+ * Dual left and right scaffold wings linked by a tight central span, 4 nodes (2+, 2-),
+ * and simultaneous dual-wing cadence balancing at 104 BPM.
+ */
+export const LEVEL_3_SPLIT_LANE_VAULTS = Object.freeze({
+  id: 'level-3',
+  number: 3,
+  roman: 'III',
+  name: 'Split-Lane Vaults',
+  subtitle: 'Untangle both scaffold wings and synchronize West and East vaults together.',
+  requiredSyncDuration: 4.0,
+  baseBpm: 104,
+  tempoSchedule: [],
+  plaster: {
+    baseDryRate: 0.017,
+    initialSaturation: 0,
+  },
+  autoJunctions: true,
+  rails: [
+    {
+      id: 'l3-left-upper',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 330,
+      y1: 315,
+      x2: 600,
+      y2: 315,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l3-left-lower',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 330,
+      y1: 505,
+      x2: 600,
+      y2: 505,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l3-left-bridge',
+      type: RAIL_ORIENTATION.VERTICAL,
+      x1: 465,
+      y1: 315,
+      x2: 465,
+      y2: 505,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l3-center-span',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 465,
+      y1: 410,
+      x2: 815,
+      y2: 410,
+      plasterRateMultiplier: 1.15,
+    },
+    {
+      id: 'l3-right-upper',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 680,
+      y1: 315,
+      x2: 950,
+      y2: 315,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l3-right-lower',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 680,
+      y1: 505,
+      x2: 950,
+      y2: 505,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l3-right-bridge',
+      type: RAIL_ORIENTATION.VERTICAL,
+      x1: 815,
+      y1: 315,
+      x2: 815,
+      y2: 505,
+      plasterRateMultiplier: 1.0,
+    },
+  ],
+  junctions: [],
+  nodes: [
+    {
+      id: 'l3-pos-left',
+      charge: NODE_CHARGE.POSITIVE,
+      railId: 'l3-left-lower',
+      t: 0.16,
+      slotNumber: 1,
+    },
+    {
+      id: 'l3-neg-left',
+      charge: NODE_CHARGE.NEGATIVE,
+      railId: 'l3-left-upper',
+      t: 0.85,
+      slotNumber: 2,
+    },
+    {
+      id: 'l3-pos-right',
+      charge: NODE_CHARGE.POSITIVE,
+      railId: 'l3-right-lower',
+      t: 0.84,
+      slotNumber: 3,
+    },
+    {
+      id: 'l3-neg-right',
+      charge: NODE_CHARGE.NEGATIVE,
+      railId: 'l3-right-upper',
+      t: 0.15,
+      slotNumber: 4,
+    },
+  ],
+  platforms: [
+    {
+      id: 'l3-plat-west',
+      label: 'West Vault',
+      anchorX: 256,
+      anchorY: 410,
+      freqRailIds: ['l3-left-upper'],
+      phaseRailIds: ['l3-left-lower'],
+      minBpm: 50,
+      maxBpm: 140,
+      bpmTolerance: 4.2,
+      phaseTolerance: 0.13,
+      lockHoldDuration: 0.45,
+      initialPhase: 0.2,
+    },
+    {
+      id: 'l3-plat-east',
+      label: 'East Vault',
+      anchorX: 1024,
+      anchorY: 410,
+      freqRailIds: ['l3-right-upper'],
+      phaseRailIds: ['l3-right-lower'],
+      minBpm: 50,
+      maxBpm: 140,
+      bpmTolerance: 4.2,
+      phaseTolerance: 0.13,
+      lockHoldDuration: 0.45,
+      initialPhase: 0.72,
+    },
+  ],
+  tutorialCues: [],
+});
+
+/**
  * Campaign level registry populated across Phases 15-21.
  */
-export const CAMPAIGN_LEVELS = [LEVEL_1_APPRENTICE_ARCH, LEVEL_2_NAVE_SCAFFOLDS];
+export const CAMPAIGN_LEVELS = [
+  LEVEL_1_APPRENTICE_ARCH,
+  LEVEL_2_NAVE_SCAFFOLDS,
+  LEVEL_3_SPLIT_LANE_VAULTS,
+];
 
 function projectPointToRailSpec(px, py, rail) {
   const dx = rail.x2 - rail.x1;

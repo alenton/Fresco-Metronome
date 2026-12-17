@@ -13,6 +13,7 @@ import {
   renderPlayingStage,
   renderTitleScreen,
 } from './render/stageRenderer.js';
+import { ChargeHazardSystem } from './systems/chargeHazard.js';
 
 const LEVEL_INTRO_DURATION = 1.8;
 
@@ -74,12 +75,30 @@ class FrescoMetronomeApp {
       handlers: this._buildStateHandlers(),
     });
 
+    this.chargeHazard = new ChargeHazardSystem({
+      onShortCircuit: (violation) => {
+        if (this.stateMachine.state === GAME_STATES.PLAYING) {
+          this.transitionTo(GAME_STATES.GAME_OVER, {
+            reason: violation?.reason || 'Short-circuit! Identical charges touched the same rail.',
+          });
+        }
+      },
+    });
+
     this.slideController = new SlideController({
       canvas,
       viewport: this.viewport,
       railNetwork: this.railNetwork,
       nodes: this.nodes,
-      isActive: () => this.stateMachine.state === GAME_STATES.PLAYING,
+      isActive: () =>
+        this.stateMachine.state === GAME_STATES.PLAYING && !this.chargeHazard.isDischarging(),
+      onNodeMoved: (node, moveInfo) => {
+        this.chargeHazard.recordNodeMove(node, moveInfo, this.railNetwork);
+        const violation = this.chargeHazard.evaluate(this.railNetwork, this.nodes);
+        if (violation) {
+          this.slideController.clearInputState();
+        }
+      },
     });
 
     this.gameLoop = new GameLoop({
@@ -161,7 +180,7 @@ class FrescoMetronomeApp {
         id: 'node-pos-upper',
         charge: NODE_CHARGE.POSITIVE,
         railId: 'rail-upper',
-        t: 0.26,
+        t: 0.18,
         slotNumber: 1,
         railNetwork,
       }),
@@ -177,7 +196,7 @@ class FrescoMetronomeApp {
         id: 'node-pos-lower',
         charge: NODE_CHARGE.POSITIVE,
         railId: 'rail-lower',
-        t: 0.74,
+        t: 0.82,
         slotNumber: 3,
         railNetwork,
       }),
@@ -205,6 +224,9 @@ class FrescoMetronomeApp {
         onEnter: ({ payload }) => {
           this.session.playTime = 0;
           this.session.failureReason = '';
+          if (this.chargeHazard) {
+            this.chargeHazard.reset();
+          }
           for (const node of this.nodes) {
             node.resetToHome(this.railNetwork);
           }
@@ -246,14 +268,19 @@ class FrescoMetronomeApp {
         onEnter: ({ from }) => {
           if (from !== GAME_STATES.PAUSED) {
             this.session.playTime = 0;
+            this.chargeHazard.reset();
+            this.chargeHazard.evaluate(this.railNetwork, this.nodes);
           }
         },
         onExit: () => {
           this.slideController.clearInputState();
         },
         onUpdate: (dt) => {
-          this.session.playTime += dt;
-          this.slideController.update(dt);
+          if (!this.chargeHazard.isDischarging()) {
+            this.session.playTime += dt;
+            this.slideController.update(dt);
+          }
+          this.chargeHazard.update(dt, this.railNetwork, this.nodes);
         },
         onRender: (ctx) => {
           renderPlayingStage(ctx, {
@@ -267,6 +294,7 @@ class FrescoMetronomeApp {
             backgroundRenderer: this.backgroundRenderer,
             railNetwork: this.railNetwork,
             nodes: this.nodes,
+            chargeHazard: this.chargeHazard,
           });
         },
       },
@@ -283,6 +311,7 @@ class FrescoMetronomeApp {
             backgroundRenderer: this.backgroundRenderer,
             railNetwork: this.railNetwork,
             nodes: this.nodes,
+            chargeHazard: this.chargeHazard,
           });
           renderPauseOverlay(ctx, {
             playTime: this.session.playTime,
@@ -304,6 +333,7 @@ class FrescoMetronomeApp {
             backgroundRenderer: this.backgroundRenderer,
             railNetwork: this.railNetwork,
             nodes: this.nodes,
+            chargeHazard: this.chargeHazard,
           });
           renderLevelClearOverlay(ctx, {
             levelTitle: this.session.levelTitle,
@@ -331,6 +361,7 @@ class FrescoMetronomeApp {
             backgroundRenderer: this.backgroundRenderer,
             railNetwork: this.railNetwork,
             nodes: this.nodes,
+            chargeHazard: this.chargeHazard,
           });
           renderGameOverOverlay(ctx, {
             reason: this.session.failureReason,

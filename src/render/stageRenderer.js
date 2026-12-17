@@ -359,11 +359,44 @@ export function renderPlayingStage(
     backgroundRenderer = null,
     railNetwork = null,
     nodes = [],
+    chargeHazard = null,
   }
 ) {
+  const shake = chargeHazard ? chargeHazard.getShakeOffset() : { x: 0, y: 0 };
+
+  ctx.save();
+  if (shake.x !== 0 || shake.y !== 0) {
+    ctx.translate(shake.x, shake.y);
+  }
+
   drawAtelierBackdrop(ctx, elapsed, { dpr, backgroundRenderer });
 
-  // Top Renaissance workshop header bar.
+  if (railNetwork) {
+    railNetwork.render(ctx);
+  }
+
+  if (chargeHazard) {
+    chargeHazard.renderWarnings(ctx, elapsed);
+  }
+
+  if (Array.isArray(nodes) && nodes.length > 0) {
+    const orderedNodes = [...nodes].sort((a, b) => {
+      const aActive = a.isShortCircuited ? 3 : a.isDragging ? 2 : a.isHovered ? 1 : 0;
+      const bActive = b.isShortCircuited ? 3 : b.isDragging ? 2 : b.isHovered ? 1 : 0;
+      return aActive - bActive;
+    });
+    for (const node of orderedNodes) {
+      node.render(ctx, elapsed);
+    }
+  }
+
+  if (chargeHazard) {
+    chargeHazard.renderDischarge(ctx, elapsed);
+  }
+
+  ctx.restore();
+
+  // Top Renaissance workshop header bar (kept steady outside screen-shake).
   ctx.save();
   ctx.fillStyle = 'rgba(24, 30, 39, 0.92)';
   traceChamferRect(ctx, LOGICAL_WIDTH * 0.5, 62, 1176, 56, 10);
@@ -390,21 +423,6 @@ export function renderPlayingStage(
   ctx.font = '600 12px "Segoe UI", system-ui, -apple-system, sans-serif';
   ctx.fillText(`${fixedHz} Hz FIXED STEP  ·  ACTIVE`, LOGICAL_WIDTH * 0.5 + 108, 62);
   ctx.restore();
-
-  if (railNetwork) {
-    railNetwork.render(ctx);
-  }
-
-  if (Array.isArray(nodes) && nodes.length > 0) {
-    const orderedNodes = [...nodes].sort((a, b) => {
-      const aActive = a.isDragging ? 2 : a.isHovered ? 1 : 0;
-      const bActive = b.isDragging ? 2 : b.isHovered ? 1 : 0;
-      return aActive - bActive;
-    });
-    for (const node of orderedNodes) {
-      node.render(ctx, elapsed);
-    }
-  }
 
   drawFooterPlate(
     ctx,

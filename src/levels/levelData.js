@@ -67,9 +67,99 @@ export const DEFAULT_WORKSHOP_LEVEL = Object.freeze({
 });
 
 /**
+ * Level 1 — Apprentice's Arch (Guided Tutorial):
+ * 2 parallel rails, 2 opposite-charge nodes (+, -), 1 target platform,
+ * static 80 BPM tempo, slow lime plaster drying, and guided tutorial cues.
+ */
+export const LEVEL_1_APPRENTICE_ARCH = Object.freeze({
+  id: 'level-1',
+  number: 1,
+  roman: 'I',
+  name: "Apprentice's Arch",
+  subtitle: 'Tune + Gold to 80 BPM, align - Cobalt to the beat, and keep lime fresh.',
+  requiredSyncDuration: 3.0,
+  baseBpm: 80,
+  tempoSchedule: [],
+  plaster: {
+    baseDryRate: 0.011,
+    initialSaturation: 0,
+  },
+  autoJunctions: false,
+  rails: [
+    {
+      id: 'l1-rail-freq',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 350,
+      y1: 345,
+      x2: 930,
+      y2: 345,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l1-rail-phase',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 350,
+      y1: 465,
+      x2: 930,
+      y2: 465,
+      plasterRateMultiplier: 1.0,
+    },
+  ],
+  junctions: [],
+  nodes: [
+    {
+      id: 'l1-pos',
+      charge: NODE_CHARGE.POSITIVE,
+      railId: 'l1-rail-freq',
+      t: 0.14,
+      slotNumber: 1,
+    },
+    {
+      id: 'l1-neg',
+      charge: NODE_CHARGE.NEGATIVE,
+      railId: 'l1-rail-phase',
+      t: 0.78,
+      slotNumber: 2,
+    },
+  ],
+  platforms: [
+    {
+      id: 'l1-platform',
+      label: 'Arch Lift',
+      anchorX: 256,
+      anchorY: 396,
+      freqRailIds: ['l1-rail-freq'],
+      phaseRailIds: ['l1-rail-phase'],
+      minBpm: 50,
+      maxBpm: 140,
+      bpmTolerance: 5.5,
+      phaseTolerance: 0.16,
+      lockHoldDuration: 0.4,
+      initialPhase: 0.38,
+    },
+  ],
+  tutorialCues: [
+    {
+      id: 'slide',
+      railId: 'l1-rail-freq',
+      targetT: 1 / 3,
+      targetLabel: '80 BPM',
+    },
+    {
+      id: 'cadence',
+      phaseRailId: 'l1-rail-phase',
+    },
+    {
+      id: 'plaster',
+      warnThreshold: 0.22,
+    },
+  ],
+});
+
+/**
  * Campaign level registry populated across Phases 15-21.
  */
-export const CAMPAIGN_LEVELS = [];
+export const CAMPAIGN_LEVELS = [LEVEL_1_APPRENTICE_ARCH];
 
 function projectPointToRailSpec(px, py, rail) {
   const dx = rail.x2 - rail.x1;

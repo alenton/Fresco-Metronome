@@ -3,6 +3,7 @@ import { GameLoop } from './core/gameLoop.js';
 import { GAME_STATES, GameStateMachine } from './core/stateMachine.js';
 import { CanvasViewport, LOGICAL_WIDTH } from './core/viewport.js';
 import { NODE_CHARGE } from './entities/Node.js';
+import { areAllPlatformsSynced } from './entities/Platform.js';
 import { SlideController } from './input/slideController.js';
 import { CAMPAIGN_LEVELS, getLevelConfig, loadLevel } from './levels/levelData.js';
 import { BackgroundRenderer } from './render/backgroundRenderer.js';
@@ -18,6 +19,7 @@ import { ChargeHazardSystem } from './systems/chargeHazard.js';
 import { Metronome } from './systems/Metronome.js';
 import { ParticleSystem } from './systems/ParticleSystem.js';
 import { PlasterSystem } from './systems/PlasterSystem.js';
+import { TutorialGuide } from './ui/tutorialRenderer.js';
 
 const LEVEL_INTRO_DURATION = 1.8;
 
@@ -57,6 +59,8 @@ class FrescoMetronomeApp {
       levelName: "Apprentice's Arch",
       levelTitle: "Level I · Apprentice's Arch",
       levelSubtitle: 'Synchronize the scaffold to 80 BPM before the lime plaster sets.',
+      requiredSyncDuration: 3.0,
+      syncHoldTime: 0,
       playTime: 0,
       failureReason: '',
     };
@@ -73,6 +77,7 @@ class FrescoMetronomeApp {
     });
     this.soundscape = new Soundscape();
     this.particles = new ParticleSystem();
+    this.tutorialGuide = new TutorialGuide();
     this.backgroundRenderer = new BackgroundRenderer();
     this.metronome = new Metronome({
       bpm: 80,
@@ -127,6 +132,7 @@ class FrescoMetronomeApp {
       onNodeMoved: (node, moveInfo) => {
         const satBefore = this.plasterSystem.getSaturation(moveInfo.toRailId);
         this.plasterSystem.onNodeMoved(node, moveInfo, this.railNetwork);
+        this.tutorialGuide.onNodeMoved(node, moveInfo, satBefore);
         this.soundscape.notifySlideMotion(moveInfo.distance, satBefore);
 
         const dx = moveInfo.toX - moveInfo.fromX;
@@ -246,11 +252,13 @@ class FrescoMetronomeApp {
     this.session.levelTitle = bundle.meta.title;
     this.session.levelSubtitle = bundle.meta.subtitle;
     this.session.requiredSyncDuration = bundle.meta.requiredSyncDuration;
+    this.session.syncHoldTime = 0;
     this.session.playTime = 0;
     this.session.failureReason = '';
 
     this.metronome.configure(bundle.metronomeConfig);
     this.plasterSystem.configure(this.railNetwork, bundle.plasterConfig);
+    this.tutorialGuide.configure(this.tutorialCues);
     this.chargeHazard.reset();
     this.particles.reset();
     this._prevNearMissMap.clear();
@@ -309,6 +317,7 @@ class FrescoMetronomeApp {
             this.loadLevelByIndex(requestedIndex);
           } else {
             this.session.playTime = 0;
+            this.session.syncHoldTime = 0;
             this.session.failureReason = '';
             if (this.metronome) {
               this.metronome.reset();
@@ -321,6 +330,9 @@ class FrescoMetronomeApp {
             }
             if (this.particles) {
               this.particles.reset();
+            }
+            if (this.tutorialGuide) {
+              this.tutorialGuide.reset();
             }
             if (this._prevNearMissMap) {
               this._prevNearMissMap.clear();
@@ -371,9 +383,11 @@ class FrescoMetronomeApp {
         onEnter: ({ from }) => {
           if (from !== GAME_STATES.PAUSED) {
             this.session.playTime = 0;
+            this.session.syncHoldTime = 0;
             this.chargeHazard.reset();
             this.plasterSystem.reset(this.railNetwork);
             this.particles.reset();
+            this.tutorialGuide.reset();
             this._prevNearMissMap.clear();
             this.chargeHazard.evaluate(this.railNetwork, this.nodes);
           }
@@ -403,6 +417,24 @@ class FrescoMetronomeApp {
               this.soundscape.playShatterFail('plasterOverwhelm');
               const ov = this.plasterSystem.overwhelmState;
               this.particles.emitFailureShatter(ov.x, ov.y, 'plasterOverwhelm');
+            }
+
+            this.tutorialGuide.update({
+              platforms: this.platforms,
+              plasterSystem: this.plasterSystem,
+            });
+
+            if (!this.plasterSystem.isOverwhelmed() && areAllPlatformsSynced(this.platforms)) {
+              this.session.syncHoldTime = Math.min(
+                this.session.requiredSyncDuration,
+                this.session.syncHoldTime + dt
+              );
+              if (this.session.syncHoldTime >= this.session.requiredSyncDuration) {
+                this.transitionTo(GAME_STATES.LEVEL_CLEAR);
+                return;
+              }
+            } else {
+              this.session.syncHoldTime = Math.max(0, this.session.syncHoldTime - dt * 1.5);
             }
           } else if (this.plasterSystem.isOverwhelming()) {
             this.plasterSystem.update(dt, this.railNetwork, this.nodes);
@@ -484,6 +516,19 @@ class FrescoMetronomeApp {
   }
 
   _buildStageRenderProps(interactive) {
+    const totalPlats = this.platforms.length;
+    const avgPlatSync =
+      totalPlats > 0
+        ? this.platforms.reduce((sum, p) => sum + p.syncProgress, 0) / totalPlats
+        : 0;
+    const holdRatio =
+      this.session.requiredSyncDuration > 0
+        ? this.session.syncHoldTime / this.session.requiredSyncDuration
+        : 0;
+    const stageSyncProgress = areAllPlatformsSynced(this.platforms)
+      ? 0.45 + 0.55 * holdRatio
+      : avgPlatSync * 0.45;
+
     return {
       elapsed: this._uiElapsed,
       dpr: this.viewport.dpr,
@@ -502,6 +547,8 @@ class FrescoMetronomeApp {
       nodes: this.nodes,
       chargeHazard: this.chargeHazard,
       particles: this.particles,
+      tutorialGuide: this.tutorialGuide,
+      stageSyncProgress,
     };
   }
 

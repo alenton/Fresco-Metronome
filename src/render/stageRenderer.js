@@ -367,6 +367,7 @@ export function renderPlayingStage(
     nodes = [],
     chargeHazard = null,
     particles = null,
+    tutorialGuide = null,
     stageSyncProgress = null,
   }
 ) {
@@ -398,6 +399,10 @@ export function renderPlayingStage(
 
   if (plasterSystem && railNetwork) {
     plasterSystem.render(ctx, railNetwork, elapsed);
+  }
+
+  if (tutorialGuide) {
+    tutorialGuide.render(ctx, { railNetwork, nodes, platforms, elapsed });
   }
 
   if (chargeHazard) {

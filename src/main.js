@@ -2,6 +2,7 @@ import { GameLoop } from './core/gameLoop.js';
 import { GAME_STATES, GameStateMachine } from './core/stateMachine.js';
 import { CanvasViewport, LOGICAL_WIDTH } from './core/viewport.js';
 import { ChargedNode, NODE_CHARGE } from './entities/Node.js';
+import { ScaffoldPlatform } from './entities/Platform.js';
 import { RAIL_ORIENTATION, RailNetwork } from './entities/Rail.js';
 import { SlideController } from './input/slideController.js';
 import { BackgroundRenderer } from './render/backgroundRenderer.js';
@@ -70,6 +71,7 @@ class FrescoMetronomeApp {
     this.metronome = new Metronome({ bpm: 80 });
     this.railNetwork = this._createPreviewRailNetwork();
     this.nodes = this._createPreviewNodes(this.railNetwork);
+    this.platforms = this._createPreviewPlatforms();
 
     this.stateMachine = new GameStateMachine({
       initialState: GAME_STATES.TITLE,
@@ -205,6 +207,46 @@ class FrescoMetronomeApp {
     ];
   }
 
+  _createPreviewPlatforms() {
+    return [
+      new ScaffoldPlatform({
+        id: 'platform-west',
+        label: 'West Wing',
+        anchorX: 256,
+        anchorY: 388,
+        freqRailIds: ['rail-upper', 'bridge-left'],
+        phaseRailIds: ['rail-middle', 'bridge-left'],
+      }),
+      new ScaffoldPlatform({
+        id: 'platform-east',
+        label: 'East Wing',
+        anchorX: 1024,
+        anchorY: 388,
+        freqRailIds: ['rail-lower', 'bridge-right'],
+        phaseRailIds: ['rail-middle', 'bridge-right'],
+        initialPhase: 0.35,
+      }),
+    ];
+  }
+
+  _updateNodeResonance() {
+    for (const node of this.nodes) {
+      let glow = 0;
+      for (const platform of this.platforms) {
+        const coupled =
+          (node.charge === NODE_CHARGE.POSITIVE && platform.freqRailIds.includes(node.railId)) ||
+          (node.charge === NODE_CHARGE.NEGATIVE && platform.phaseRailIds.includes(node.railId));
+        if (!coupled) continue;
+        if (platform.isLockedInSync) {
+          glow = Math.max(glow, 1);
+        } else if (platform.isFreqMatched) {
+          glow = Math.max(glow, 0.55);
+        }
+      }
+      node.resonanceGlow = glow;
+    }
+  }
+
   _buildStateHandlers() {
     return {
       [GAME_STATES.TITLE]: {
@@ -234,6 +276,9 @@ class FrescoMetronomeApp {
           }
           for (const node of this.nodes) {
             node.resetToHome(this.railNetwork);
+          }
+          for (const platform of this.platforms) {
+            platform.reset();
           }
           if (this.slideController) {
             this.slideController.setLevelData({
@@ -285,6 +330,10 @@ class FrescoMetronomeApp {
             this.session.playTime += dt;
             this.metronome.update(dt);
             this.slideController.update(dt);
+            for (const platform of this.platforms) {
+              platform.update(dt, this.nodes, this.metronome);
+            }
+            this._updateNodeResonance();
           }
           this.chargeHazard.update(dt, this.railNetwork, this.nodes);
         },
@@ -299,6 +348,7 @@ class FrescoMetronomeApp {
             hoveredButtonId: this._hoveredButtonId,
             backgroundRenderer: this.backgroundRenderer,
             metronome: this.metronome,
+            platforms: this.platforms,
             railNetwork: this.railNetwork,
             nodes: this.nodes,
             chargeHazard: this.chargeHazard,
@@ -317,6 +367,7 @@ class FrescoMetronomeApp {
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
             metronome: this.metronome,
+            platforms: this.platforms,
             railNetwork: this.railNetwork,
             nodes: this.nodes,
             chargeHazard: this.chargeHazard,
@@ -340,6 +391,7 @@ class FrescoMetronomeApp {
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
             metronome: this.metronome,
+            platforms: this.platforms,
             railNetwork: this.railNetwork,
             nodes: this.nodes,
             chargeHazard: this.chargeHazard,
@@ -369,6 +421,7 @@ class FrescoMetronomeApp {
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
             metronome: this.metronome,
+            platforms: this.platforms,
             railNetwork: this.railNetwork,
             nodes: this.nodes,
             chargeHazard: this.chargeHazard,

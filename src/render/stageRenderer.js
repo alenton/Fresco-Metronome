@@ -358,6 +358,7 @@ export function renderPlayingStage(
     hoveredButtonId,
     backgroundRenderer = null,
     metronome = null,
+    platforms = [],
     railNetwork = null,
     nodes = [],
     chargeHazard = null,
@@ -374,6 +375,12 @@ export function renderPlayingStage(
 
   if (metronome) {
     metronome.render(ctx);
+  }
+
+  if (Array.isArray(platforms) && platforms.length > 0) {
+    for (const platform of platforms) {
+      platform.render(ctx, metronome);
+    }
   }
 
   if (railNetwork) {

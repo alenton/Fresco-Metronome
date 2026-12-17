@@ -704,7 +704,8 @@ class FrescoMetronomeApp {
             onClick: () => this.transitionTo(GAME_STATES.TITLE),
           },
         ];
-      case GAME_STATES.LEVEL_CLEAR:
+      case GAME_STATES.LEVEL_CLEAR: {
+        const hasNextLevel = this.session.levelIndex + 1 < CAMPAIGN_LEVELS.length;
         return [
           {
             id: 'next-level',
@@ -712,9 +713,13 @@ class FrescoMetronomeApp {
             y: 404,
             w: 250,
             h: 42,
-            label: 'NEXT LEVEL',
+            label: hasNextLevel ? 'NEXT LEVEL' : 'REPLAY LEVEL',
             variant: 'primary',
-            onClick: () => this.transitionTo(GAME_STATES.LEVEL_INTRO),
+            onClick: () =>
+              this.transitionTo(GAME_STATES.LEVEL_INTRO, {
+                levelIndex: hasNextLevel ? this.session.levelIndex + 1 : this.session.levelIndex,
+                reload: true,
+              }),
           },
           {
             id: 'title-from-clear',
@@ -727,6 +732,7 @@ class FrescoMetronomeApp {
             onClick: () => this.transitionTo(GAME_STATES.TITLE),
           },
         ];
+      }
       case GAME_STATES.GAME_OVER:
         return [
           {
@@ -923,7 +929,11 @@ class FrescoMetronomeApp {
     if (state === GAME_STATES.LEVEL_CLEAR) {
       if (code === 'Enter' || code === 'Space') {
         event.preventDefault();
-        this.transitionTo(GAME_STATES.LEVEL_INTRO);
+        const hasNextLevel = this.session.levelIndex + 1 < CAMPAIGN_LEVELS.length;
+        this.transitionTo(GAME_STATES.LEVEL_INTRO, {
+          levelIndex: hasNextLevel ? this.session.levelIndex + 1 : this.session.levelIndex,
+          reload: true,
+        });
       }
       return;
     }

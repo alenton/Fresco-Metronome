@@ -157,9 +157,130 @@ export const LEVEL_1_APPRENTICE_ARCH = Object.freeze({
 });
 
 /**
+ * Level 2 — Nave Scaffolds:
+ * 3 horizontal rails connected by 1 central transfer bridge, 3 nodes (2+, 1-),
+ * 2 target platforms, and a mid-stage tempo shift (80 -> 100 BPM).
+ */
+export const LEVEL_2_NAVE_SCAFFOLDS = Object.freeze({
+  id: 'level-2',
+  number: 2,
+  roman: 'II',
+  name: 'Nave Scaffolds',
+  subtitle: 'Transfer - Cobalt across the center bridge and adapt to the 100 BPM shift.',
+  requiredSyncDuration: 3.5,
+  baseBpm: 80,
+  tempoSchedule: [
+    {
+      atTime: 10,
+      bpm: 100,
+      rampDuration: 1.5,
+      label: 'Nave Allegro',
+    },
+  ],
+  plaster: {
+    baseDryRate: 0.015,
+    initialSaturation: 0,
+  },
+  autoJunctions: true,
+  rails: [
+    {
+      id: 'l2-rail-top',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 330,
+      y1: 300,
+      x2: 950,
+      y2: 300,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l2-rail-mid',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 370,
+      y1: 410,
+      x2: 910,
+      y2: 410,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l2-rail-bot',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 330,
+      y1: 520,
+      x2: 950,
+      y2: 520,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l2-bridge-center',
+      type: RAIL_ORIENTATION.VERTICAL,
+      x1: 640,
+      y1: 300,
+      x2: 640,
+      y2: 520,
+      plasterRateMultiplier: 1.0,
+    },
+  ],
+  junctions: [],
+  nodes: [
+    {
+      id: 'l2-pos-top',
+      charge: NODE_CHARGE.POSITIVE,
+      railId: 'l2-rail-top',
+      t: 0.16,
+      slotNumber: 1,
+    },
+    {
+      id: 'l2-neg-mid',
+      charge: NODE_CHARGE.NEGATIVE,
+      railId: 'l2-rail-mid',
+      t: 0.25,
+      slotNumber: 2,
+    },
+    {
+      id: 'l2-pos-bot',
+      charge: NODE_CHARGE.POSITIVE,
+      railId: 'l2-rail-bot',
+      t: 0.84,
+      slotNumber: 3,
+    },
+  ],
+  platforms: [
+    {
+      id: 'l2-plat-north',
+      label: 'North Nave',
+      anchorX: 256,
+      anchorY: 388,
+      freqRailIds: ['l2-rail-top'],
+      phaseRailIds: ['l2-rail-top'],
+      minBpm: 50,
+      maxBpm: 140,
+      bpmTolerance: 4.8,
+      phaseTolerance: 0.14,
+      lockHoldDuration: 0.45,
+      initialPhase: 0.15,
+    },
+    {
+      id: 'l2-plat-south',
+      label: 'South Nave',
+      anchorX: 1024,
+      anchorY: 388,
+      freqRailIds: ['l2-rail-bot'],
+      phaseRailIds: ['l2-rail-bot'],
+      minBpm: 50,
+      maxBpm: 140,
+      bpmTolerance: 4.8,
+      phaseTolerance: 0.14,
+      lockHoldDuration: 0.45,
+      initialPhase: 0.62,
+    },
+  ],
+  tutorialCues: [],
+});
+
+/**
  * Campaign level registry populated across Phases 15-21.
  */
-export const CAMPAIGN_LEVELS = [LEVEL_1_APPRENTICE_ARCH];
+export const CAMPAIGN_LEVELS = [LEVEL_1_APPRENTICE_ARCH, LEVEL_2_NAVE_SCAFFOLDS];
 
 function projectPointToRailSpec(px, py, rail) {
   const dx = rail.x2 - rail.x1;

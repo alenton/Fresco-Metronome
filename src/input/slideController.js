@@ -416,7 +416,7 @@ export class SlideController {
     }
 
     const distance = Math.hypot(node.x - startX, node.y - startY);
-    this._emitMoveIfChanged(node, startRailId, startT, distance);
+    this._emitMoveIfChanged(node, startRailId, startT, startX, startY, distance);
     return distance;
   }
 
@@ -485,7 +485,7 @@ export class SlideController {
         }
 
         const distance = Math.hypot(node.x - startX, node.y - startY);
-        this._emitMoveIfChanged(node, startRailId, startT, distance);
+        this._emitMoveIfChanged(node, startRailId, startT, startX, startY, distance);
         return distance;
       }
     }
@@ -497,7 +497,7 @@ export class SlideController {
     }
 
     const distance = Math.hypot(node.x - startX, node.y - startY);
-    this._emitMoveIfChanged(node, startRailId, startT, distance);
+    this._emitMoveIfChanged(node, startRailId, startT, startX, startY, distance);
     return distance;
   }
 
@@ -609,13 +609,17 @@ export class SlideController {
     return bestMatch;
   }
 
-  _emitMoveIfChanged(node, fromRailId, fromT, distance) {
+  _emitMoveIfChanged(node, fromRailId, fromT, fromX, fromY, distance) {
     if (distance > 0.001 && typeof this.onNodeMoved === 'function') {
       this.onNodeMoved(node, {
         fromRailId,
         fromT,
+        fromX,
+        fromY,
         toRailId: node.railId,
         toT: node.t,
+        toX: node.x,
+        toY: node.y,
         distance,
       });
     }

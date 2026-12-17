@@ -366,14 +366,18 @@ export function renderPlayingStage(
     plasterSystem = null,
     nodes = [],
     chargeHazard = null,
+    particles = null,
     stageSyncProgress = null,
   }
 ) {
-  const shake = chargeHazard ? chargeHazard.getShakeOffset() : { x: 0, y: 0 };
+  const hazardShake = chargeHazard ? chargeHazard.getShakeOffset() : { x: 0, y: 0 };
+  const particleShake = particles ? particles.getShakeOffset() : { x: 0, y: 0 };
+  const shakeX = Math.abs(particleShake.x) > Math.abs(hazardShake.x) ? particleShake.x : hazardShake.x;
+  const shakeY = Math.abs(particleShake.y) > Math.abs(hazardShake.y) ? particleShake.y : hazardShake.y;
 
   ctx.save();
-  if (shake.x !== 0 || shake.y !== 0) {
-    ctx.translate(shake.x, shake.y);
+  if (shakeX !== 0 || shakeY !== 0) {
+    ctx.translate(shakeX, shakeY);
   }
 
   drawAtelierBackdrop(ctx, elapsed, { dpr, backgroundRenderer });
@@ -413,6 +417,10 @@ export function renderPlayingStage(
 
   if (chargeHazard) {
     chargeHazard.renderDischarge(ctx, elapsed);
+  }
+
+  if (particles) {
+    particles.render(ctx, LOGICAL_WIDTH, LOGICAL_HEIGHT);
   }
 
   ctx.restore();

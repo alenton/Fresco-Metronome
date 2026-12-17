@@ -17,6 +17,7 @@ import {
 } from './render/stageRenderer.js';
 import { ChargeHazardSystem } from './systems/chargeHazard.js';
 import { Metronome } from './systems/Metronome.js';
+import { ParticleSystem } from './systems/ParticleSystem.js';
 import { PlasterSystem } from './systems/PlasterSystem.js';
 
 const LEVEL_INTRO_DURATION = 1.8;
@@ -72,6 +73,7 @@ class FrescoMetronomeApp {
       frameEls,
     });
     this.soundscape = new Soundscape();
+    this.particles = new ParticleSystem();
     this.backgroundRenderer = new BackgroundRenderer();
     this.metronome = new Metronome({
       bpm: 80,
@@ -115,6 +117,8 @@ class FrescoMetronomeApp {
     });
     this.plasterSystem.reset(this.railNetwork);
 
+    this._prevNearMissMap = new Map();
+
     this.slideController = new SlideController({
       canvas,
       viewport: this.viewport,
@@ -127,16 +131,33 @@ class FrescoMetronomeApp {
       getRailSpeedMultiplier: (railId, node) =>
         this.plasterSystem.getSpeedMultiplier(railId, node),
       onNodeMoved: (node, moveInfo) => {
+        const satBefore = this.plasterSystem.getSaturation(moveInfo.toRailId);
         this.plasterSystem.onNodeMoved(node, moveInfo, this.railNetwork);
-        this.soundscape.notifySlideMotion(
-          moveInfo.distance,
-          this.plasterSystem.getSaturation(moveInfo.toRailId)
+        this.soundscape.notifySlideMotion(moveInfo.distance, satBefore);
+
+        const dx = moveInfo.toX - moveInfo.fromX;
+        const dy = moveInfo.toY - moveInfo.fromY;
+        const len = Math.hypot(dx, dy) || 1;
+        this.particles.emitPlasterFlecks(
+          node.x,
+          node.y,
+          dx / len,
+          dy / len,
+          satBefore,
+          moveInfo.distance
         );
+
         this.chargeHazard.recordNodeMove(node, moveInfo, this.railNetwork);
         const violation = this.chargeHazard.evaluate(this.railNetwork, this.nodes);
         if (violation) {
           this.slideController.clearInputState();
           this.soundscape.playShatterFail('shortCircuit');
+          this.particles.emitFailureShatter(
+            violation.contactX,
+            violation.contactY,
+            'shortCircuit',
+            violation.charge
+          );
         }
       },
     });
@@ -314,6 +335,12 @@ class FrescoMetronomeApp {
           if (this.plasterSystem) {
             this.plasterSystem.reset(this.railNetwork);
           }
+          if (this.particles) {
+            this.particles.reset();
+          }
+          if (this._prevNearMissMap) {
+            this._prevNearMissMap.clear();
+          }
           for (const node of this.nodes) {
             node.resetToHome(this.railNetwork);
           }
@@ -363,6 +390,8 @@ class FrescoMetronomeApp {
             this.session.playTime = 0;
             this.chargeHazard.reset();
             this.plasterSystem.reset(this.railNetwork);
+            this.particles.reset();
+            this._prevNearMissMap.clear();
             this.chargeHazard.evaluate(this.railNetwork, this.nodes);
           }
         },
@@ -382,13 +411,15 @@ class FrescoMetronomeApp {
               platform.update(dt, this.nodes, this.metronome);
             }
             this._updateNodeResonance();
-            this._emitPlatformAudioEvents(prevLocked, prevMatched);
+            this._emitPlatformFeedback(prevLocked, prevMatched);
 
             const wasOverwhelmed = this.plasterSystem.isOverwhelmed();
             this.plasterSystem.update(dt, this.railNetwork, this.nodes);
             if (!wasOverwhelmed && this.plasterSystem.isOverwhelmed()) {
               this.slideController.clearInputState();
               this.soundscape.playShatterFail('plasterOverwhelm');
+              const ov = this.plasterSystem.overwhelmState;
+              this.particles.emitFailureShatter(ov.x, ov.y, 'plasterOverwhelm');
             }
           } else if (this.plasterSystem.isOverwhelming()) {
             this.plasterSystem.update(dt, this.railNetwork, this.nodes);
@@ -398,13 +429,19 @@ class FrescoMetronomeApp {
           this.chargeHazard.update(dt, this.railNetwork, this.nodes);
           if (!wasDischarging && this.chargeHazard.isDischarging()) {
             this.soundscape.playShatterFail('shortCircuit');
+            const v = this.chargeHazard.lastViolation;
+            if (v) {
+              this.particles.emitFailureShatter(
+                v.contactX,
+                v.contactY,
+                'shortCircuit',
+                v.charge
+              );
+            }
           }
 
-          let maxWarn = 0;
-          for (const arc of this.chargeHazard.warningArcs) {
-            if (arc.severity > maxWarn) maxWarn = arc.severity;
-          }
-          this.soundscape.update(dt, maxWarn);
+          this._emitNearMissFeedback(dt);
+          this.particles.update(dt);
         },
         onRender: (ctx) => {
           renderPlayingStage(ctx, this._buildStageRenderProps(true));
@@ -423,6 +460,13 @@ class FrescoMetronomeApp {
       [GAME_STATES.LEVEL_CLEAR]: {
         onEnter: () => {
           this.soundscape.playLevelClear();
+          for (const p of this.platforms) {
+            this.particles.emitGoldLeafBurst(p.x, p.y, 26);
+          }
+          this.particles.triggerFlash('255, 232, 148', 0.2, 0.35);
+        },
+        onUpdate: (dt) => {
+          this.particles.update(dt);
         },
         onRender: (ctx) => {
           renderPlayingStage(ctx, this._buildStageRenderProps(false));
@@ -439,6 +483,9 @@ class FrescoMetronomeApp {
           if (payload && payload.reason) {
             this.session.failureReason = payload.reason;
           }
+        },
+        onUpdate: (dt) => {
+          this.particles.update(dt);
         },
         onRender: (ctx) => {
           renderPlayingStage(ctx, this._buildStageRenderProps(false));
@@ -471,10 +518,11 @@ class FrescoMetronomeApp {
       plasterSystem: this.plasterSystem,
       nodes: this.nodes,
       chargeHazard: this.chargeHazard,
+      particles: this.particles,
     };
   }
 
-  _emitPlatformAudioEvents(prevLocked, prevMatched) {
+  _emitPlatformFeedback(prevLocked, prevMatched) {
     let newlyLocked = false;
     let newlyMatched = false;
     let lockedCount = 0;
@@ -482,15 +530,53 @@ class FrescoMetronomeApp {
     for (let i = 0; i < this.platforms.length; i += 1) {
       const p = this.platforms[i];
       if (p.isLockedInSync) lockedCount += 1;
-      if (!prevLocked[i] && p.isLockedInSync) newlyLocked = true;
-      if (!prevMatched[i] && p.isFreqMatched) newlyMatched = true;
+      if (!prevLocked[i] && p.isLockedInSync) {
+        newlyLocked = true;
+        this.particles.emitGoldLeafBurst(p.x, p.y, 24);
+      }
+      if (!prevMatched[i] && p.isFreqMatched) {
+        newlyMatched = true;
+      }
     }
 
     if (newlyLocked) {
       this.soundscape.playPlatformLockChime(lockedCount, this.platforms.length);
+      if (lockedCount === this.platforms.length && this.platforms.length > 0) {
+        this.particles.triggerFlash('255, 226, 130', 0.16, 0.28);
+      }
     } else if (newlyMatched) {
       this.soundscape.playFreqMatchChime();
     }
+  }
+
+  _emitNearMissFeedback(dt) {
+    let maxWarn = 0;
+    const currentKeys = new Map();
+
+    for (const arc of this.chargeHazard.warningArcs) {
+      if (arc.severity > maxWarn) maxWarn = arc.severity;
+      const key = `${arc.nodeA.id}:${arc.nodeB.id}`;
+      const originX = arc.junctionPoint
+        ? arc.junctionPoint.x
+        : (arc.nodeA.x + arc.nodeB.x) * 0.5;
+      const originY = arc.junctionPoint
+        ? arc.junctionPoint.y
+        : (arc.nodeA.y + arc.nodeB.y) * 0.5;
+      currentKeys.set(key, { x: originX, y: originY, charge: arc.charge, severity: arc.severity });
+    }
+
+    // Emit an electric repulsion spark burst when escaping a high-severity near-miss safely.
+    if (!this.chargeHazard.isDischarging()) {
+      for (const [key, prev] of this._prevNearMissMap.entries()) {
+        if (prev.severity >= 0.55 && !currentKeys.has(key)) {
+          this.particles.emitRepulsionSparks(prev.x, prev.y, prev.charge, prev.severity, 10);
+        }
+      }
+    }
+    this._prevNearMissMap = currentKeys;
+
+    this.particles.emitWarningArcSparks(dt, this.chargeHazard.warningArcs);
+    this.soundscape.update(dt, maxWarn);
   }
 
   _getButtonsForState(state) {

@@ -564,6 +564,170 @@ export const LEVEL_4_SHIFTING_CADENCE = Object.freeze({
 });
 
 /**
+ * Level 5 — Cross-Rail Lattice:
+ * Intersecting H-lattice network with tactical passing bays and 5 nodes (3+, 2-),
+ * requiring sequenced buffer slides to avoid same-charge rail sharing.
+ */
+export const LEVEL_5_CROSS_RAIL_LATTICE = Object.freeze({
+  id: 'level-5',
+  number: 5,
+  roman: 'V',
+  name: 'Cross-Rail Lattice',
+  subtitle: 'Sequence slides through the passing bays so identical charges never share a rail.',
+  requiredSyncDuration: 4.0,
+  baseBpm: 112,
+  tempoSchedule: [],
+  plaster: {
+    baseDryRate: 0.015,
+    initialSaturation: 0,
+  },
+  autoJunctions: true,
+  rails: [
+    {
+      id: 'l5-rail-upper',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 330,
+      y1: 295,
+      x2: 950,
+      y2: 295,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l5-rail-mid',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 330,
+      y1: 405,
+      x2: 950,
+      y2: 405,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l5-rail-lower',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 330,
+      y1: 515,
+      x2: 950,
+      y2: 515,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l5-col-left',
+      type: RAIL_ORIENTATION.VERTICAL,
+      x1: 485,
+      y1: 295,
+      x2: 485,
+      y2: 515,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l5-col-right',
+      type: RAIL_ORIENTATION.VERTICAL,
+      x1: 795,
+      y1: 295,
+      x2: 795,
+      y2: 515,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l5-bay-center',
+      type: RAIL_ORIENTATION.VERTICAL,
+      x1: 640,
+      y1: 355,
+      x2: 640,
+      y2: 455,
+      plasterRateMultiplier: 1.15,
+    },
+    {
+      id: 'l5-bay-west',
+      type: RAIL_ORIENTATION.VERTICAL,
+      x1: 395,
+      y1: 515,
+      x2: 395,
+      y2: 585,
+      plasterRateMultiplier: 1.1,
+    },
+    {
+      id: 'l5-bay-east',
+      type: RAIL_ORIENTATION.VERTICAL,
+      x1: 885,
+      y1: 515,
+      x2: 885,
+      y2: 585,
+      plasterRateMultiplier: 1.1,
+    },
+  ],
+  junctions: [],
+  nodes: [
+    {
+      id: 'l5-pos-1',
+      charge: NODE_CHARGE.POSITIVE,
+      railId: 'l5-bay-west',
+      t: 0.72,
+      slotNumber: 1,
+    },
+    {
+      id: 'l5-pos-2',
+      charge: NODE_CHARGE.POSITIVE,
+      railId: 'l5-rail-mid',
+      t: 0.2,
+      slotNumber: 2,
+    },
+    {
+      id: 'l5-pos-3',
+      charge: NODE_CHARGE.POSITIVE,
+      railId: 'l5-bay-east',
+      t: 0.72,
+      slotNumber: 3,
+    },
+    {
+      id: 'l5-neg-1',
+      charge: NODE_CHARGE.NEGATIVE,
+      railId: 'l5-rail-upper',
+      t: 0.28,
+      slotNumber: 4,
+    },
+    {
+      id: 'l5-neg-2',
+      charge: NODE_CHARGE.NEGATIVE,
+      railId: 'l5-rail-lower',
+      t: 0.65,
+      slotNumber: 5,
+    },
+  ],
+  platforms: [
+    {
+      id: 'l5-plat-west',
+      label: 'Transept West',
+      anchorX: 256,
+      anchorY: 405,
+      freqRailIds: ['l5-rail-upper'],
+      phaseRailIds: ['l5-rail-upper', 'l5-col-left'],
+      minBpm: 50,
+      maxBpm: 140,
+      bpmTolerance: 3.8,
+      phaseTolerance: 0.12,
+      lockHoldDuration: 0.45,
+      initialPhase: 0.15,
+    },
+    {
+      id: 'l5-plat-east',
+      label: 'Transept East',
+      anchorX: 1024,
+      anchorY: 405,
+      freqRailIds: ['l5-rail-lower'],
+      phaseRailIds: ['l5-rail-lower', 'l5-col-right'],
+      minBpm: 50,
+      maxBpm: 140,
+      bpmTolerance: 3.8,
+      phaseTolerance: 0.12,
+      lockHoldDuration: 0.45,
+      initialPhase: 0.6,
+    },
+  ],
+  tutorialCues: [],
+});
+
+/**
  * Campaign level registry populated across Phases 15-21.
  */
 export const CAMPAIGN_LEVELS = [
@@ -571,6 +735,7 @@ export const CAMPAIGN_LEVELS = [
   LEVEL_2_NAVE_SCAFFOLDS,
   LEVEL_3_SPLIT_LANE_VAULTS,
   LEVEL_4_SHIFTING_CADENCE,
+  LEVEL_5_CROSS_RAIL_LATTICE,
 ];
 
 function projectPointToRailSpec(px, py, rail) {

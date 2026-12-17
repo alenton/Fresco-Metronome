@@ -1,60 +1,30 @@
+import { GameLoop } from './core/gameLoop.js';
+import { GAME_STATES, GameStateMachine } from './core/stateMachine.js';
+import { CanvasViewport, LOGICAL_WIDTH } from './core/viewport.js';
 import {
-  CanvasViewport,
-  LOGICAL_HEIGHT,
-  LOGICAL_WIDTH,
-} from './core/viewport.js';
+  renderGameOverOverlay,
+  renderLevelClearOverlay,
+  renderLevelIntroScreen,
+  renderPauseOverlay,
+  renderPlayingStage,
+  renderTitleScreen,
+} from './render/stageRenderer.js';
 
-const PALETTE = {
-  parchmentCenter: '#f3e7cf',
-  parchmentMid: '#e6d3af',
-  parchmentEdge: '#cfb386',
-  inkDark: '#2a1f15',
-  inkMuted: 'rgba(44, 32, 21, 0.56)',
-  sinopia: 'rgba(164, 74, 50, 0.16)',
-  sepiaLine: 'rgba(58, 43, 29, 0.15)',
-  goldLeaf: '#c9983f',
-  goldBright: '#e8c474',
-  slateAccent: '#252d39',
-};
+const LEVEL_INTRO_DURATION = 1.8;
 
-/**
- * Draws a four-point Renaissance drafting rosette at (cx, cy).
- * @param {CanvasRenderingContext2D} ctx
- * @param {number} cx
- * @param {number} cy
- * @param {number} radius
- */
-function drawCornerRosette(ctx, cx, cy, radius) {
-  ctx.save();
-  ctx.translate(cx, cy);
-
-  ctx.strokeStyle = PALETTE.goldLeaf;
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.arc(0, 0, radius, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.strokeStyle = PALETTE.inkDark;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.55, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.fillStyle = PALETTE.goldLeaf;
-  ctx.beginPath();
-  ctx.moveTo(0, -radius * 0.36);
-  ctx.lineTo(radius * 0.36, 0);
-  ctx.lineTo(0, radius * 0.36);
-  ctx.lineTo(-radius * 0.36, 0);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.restore();
+function isPointInsideButton(point, button) {
+  return (
+    point.inside &&
+    point.x >= button.x &&
+    point.x <= button.x + button.w &&
+    point.y >= button.y &&
+    point.y <= button.y + button.h
+  );
 }
 
 /**
  * Root application controller for G1679: Fresco Metronome.
- * Manages the render loop, logical canvas stage, and subsystem lifecycle.
+ * Coordinates the viewport, fixed-timestep loop, state machine, and input routing.
  */
 class FrescoMetronomeApp {
   /**
@@ -71,348 +41,460 @@ class FrescoMetronomeApp {
 
     this.canvas = canvas;
     this.ctx = ctx;
+
+    this.session = {
+      levelIndex: 0,
+      levelTitle: "Level I · Apprentice's Arch",
+      levelSubtitle: 'Synchronize the scaffold to 80 BPM before the lime plaster sets.',
+      playTime: 0,
+      failureReason: '',
+    };
+
+    this._uiElapsed = 0;
+    this._hoveredButtonId = null;
+    this._pointer = { x: 0, y: 0, inside: false };
+
     this.viewport = new CanvasViewport({
       canvas,
       viewportEl,
       frameEls,
     });
 
-    this._rafId = null;
-    this._running = false;
-    this._lastTimestamp = 0;
-    this._elapsed = 0;
-    this._boundFrame = (now) => this._tick(now);
+    this.stateMachine = new GameStateMachine({
+      initialState: GAME_STATES.TITLE,
+      context: this,
+      handlers: this._buildStateHandlers(),
+    });
 
-    this.viewport.onResize = () => this.render(performance.now());
+    this.gameLoop = new GameLoop({
+      onFixedUpdate: (dt, simTime) => this._fixedUpdate(dt, simTime),
+      onRender: (alpha, frameDt, now) => this._render(alpha, frameDt, now),
+    });
+
+    this._boundPointerMove = (e) => this._handlePointerMove(e);
+    this._boundPointerLeave = () => this._handlePointerLeave();
+    this._boundClick = (e) => this._handleCanvasClick(e);
+    this._boundKeyDown = (e) => this._handleKeyDown(e);
+    this._boundVisibilityPause = () => this._handleVisibilityAutoPause();
+
+    this.viewport.onResize = () => this._render(0, 0, performance.now());
+    this._attachInput();
   }
 
   /**
-   * Starts the animation loop.
+   * Starts the fixed-timestep game loop.
    */
   start() {
-    if (this._running) {
-      return;
-    }
-    this._running = true;
-    this._lastTimestamp = performance.now();
-    this.render(this._lastTimestamp);
-    this._rafId = requestAnimationFrame(this._boundFrame);
+    this.gameLoop.start();
   }
 
   /**
-   * Stops the animation loop and releases viewport listeners.
+   * Transitions the game state machine cleanly.
+   * @param {string} nextState
+   * @param {Object} [payload]
+   * @param {Object} [options]
+   * @returns {boolean}
+   */
+  transitionTo(nextState, payload = {}, options = {}) {
+    const changed = this.stateMachine.transition(nextState, payload, options);
+    if (changed) {
+      this._refreshHoverState();
+    }
+    return changed;
+  }
+
+  /**
+   * Stops the game loop and removes all DOM/viewport listeners.
    */
   destroy() {
-    this._running = false;
-    if (this._rafId !== null) {
-      cancelAnimationFrame(this._rafId);
-      this._rafId = null;
-    }
+    this.gameLoop.destroy();
     this.viewport.destroy();
+    this.canvas.removeEventListener('pointermove', this._boundPointerMove);
+    this.canvas.removeEventListener('pointerleave', this._boundPointerLeave);
+    this.canvas.removeEventListener('click', this._boundClick);
+    window.removeEventListener('keydown', this._boundKeyDown);
+    document.removeEventListener('visibilitychange', this._boundVisibilityPause);
   }
 
-  /**
-   * Advances simulation time and redraws the current frame.
-   * @param {number} now
-   */
-  _tick(now) {
-    if (!this._running) {
-      return;
+  _buildStateHandlers() {
+    return {
+      [GAME_STATES.TITLE]: {
+        onEnter: () => {
+          this.session.playTime = 0;
+          this.session.failureReason = '';
+        },
+        onRender: (ctx) => {
+          renderTitleScreen(ctx, {
+            elapsed: this._uiElapsed,
+            dpr: this.viewport.dpr,
+            buttons: this._getButtonsForState(GAME_STATES.TITLE),
+            hoveredButtonId: this._hoveredButtonId,
+          });
+        },
+      },
+      [GAME_STATES.LEVEL_INTRO]: {
+        onEnter: ({ payload }) => {
+          this.session.playTime = 0;
+          this.session.failureReason = '';
+          if (payload && typeof payload.levelIndex === 'number') {
+            this.session.levelIndex = payload.levelIndex;
+          }
+          if (payload && payload.levelTitle) {
+            this.session.levelTitle = payload.levelTitle;
+          }
+          if (payload && payload.levelSubtitle) {
+            this.session.levelSubtitle = payload.levelSubtitle;
+          }
+        },
+        onUpdate: (_dt, { stateElapsed }) => {
+          if (stateElapsed >= LEVEL_INTRO_DURATION) {
+            this.transitionTo(GAME_STATES.PLAYING);
+          }
+        },
+        onRender: (ctx, { stateElapsed }) => {
+          renderLevelIntroScreen(ctx, {
+            elapsed: this._uiElapsed,
+            levelTitle: this.session.levelTitle,
+            levelSubtitle: this.session.levelSubtitle,
+            progress: stateElapsed / LEVEL_INTRO_DURATION,
+            buttons: this._getButtonsForState(GAME_STATES.LEVEL_INTRO),
+            hoveredButtonId: this._hoveredButtonId,
+          });
+        },
+      },
+      [GAME_STATES.PLAYING]: {
+        onEnter: ({ from }) => {
+          if (from !== GAME_STATES.PAUSED) {
+            this.session.playTime = 0;
+          }
+        },
+        onUpdate: (dt) => {
+          this.session.playTime += dt;
+        },
+        onRender: (ctx) => {
+          renderPlayingStage(ctx, {
+            elapsed: this._uiElapsed,
+            levelTitle: this.session.levelTitle,
+            playTime: this.session.playTime,
+            fixedHz: Math.round(1 / this.gameLoop.fixedDt),
+            buttons: this._getButtonsForState(GAME_STATES.PLAYING),
+            hoveredButtonId: this._hoveredButtonId,
+          });
+        },
+      },
+      [GAME_STATES.PAUSED]: {
+        onRender: (ctx) => {
+          renderPlayingStage(ctx, {
+            elapsed: this._uiElapsed,
+            levelTitle: this.session.levelTitle,
+            playTime: this.session.playTime,
+            fixedHz: Math.round(1 / this.gameLoop.fixedDt),
+            buttons: [],
+            hoveredButtonId: null,
+          });
+          renderPauseOverlay(ctx, {
+            playTime: this.session.playTime,
+            buttons: this._getButtonsForState(GAME_STATES.PAUSED),
+            hoveredButtonId: this._hoveredButtonId,
+          });
+        },
+      },
+      [GAME_STATES.LEVEL_CLEAR]: {
+        onRender: (ctx) => {
+          renderPlayingStage(ctx, {
+            elapsed: this._uiElapsed,
+            levelTitle: this.session.levelTitle,
+            playTime: this.session.playTime,
+            fixedHz: Math.round(1 / this.gameLoop.fixedDt),
+            buttons: [],
+            hoveredButtonId: null,
+          });
+          renderLevelClearOverlay(ctx, {
+            levelTitle: this.session.levelTitle,
+            playTime: this.session.playTime,
+            buttons: this._getButtonsForState(GAME_STATES.LEVEL_CLEAR),
+            hoveredButtonId: this._hoveredButtonId,
+          });
+        },
+      },
+      [GAME_STATES.GAME_OVER]: {
+        onEnter: ({ payload }) => {
+          if (payload && payload.reason) {
+            this.session.failureReason = payload.reason;
+          }
+        },
+        onRender: (ctx) => {
+          renderPlayingStage(ctx, {
+            elapsed: this._uiElapsed,
+            levelTitle: this.session.levelTitle,
+            playTime: this.session.playTime,
+            fixedHz: Math.round(1 / this.gameLoop.fixedDt),
+            buttons: [],
+            hoveredButtonId: null,
+          });
+          renderGameOverOverlay(ctx, {
+            reason: this.session.failureReason,
+            playTime: this.session.playTime,
+            buttons: this._getButtonsForState(GAME_STATES.GAME_OVER),
+            hoveredButtonId: this._hoveredButtonId,
+          });
+        },
+      },
+    };
+  }
+
+  _getButtonsForState(state) {
+    const cx = LOGICAL_WIDTH * 0.5;
+    switch (state) {
+      case GAME_STATES.TITLE:
+        return [
+          {
+            id: 'start-game',
+            x: cx - 135,
+            y: 484,
+            w: 270,
+            h: 46,
+            label: 'BEGIN APPRENTICESHIP',
+            variant: 'primary',
+            onClick: () => this.transitionTo(GAME_STATES.LEVEL_INTRO),
+          },
+        ];
+      case GAME_STATES.LEVEL_INTRO:
+        return [
+          {
+            id: 'skip-intro',
+            x: cx - 105,
+            y: 422,
+            w: 210,
+            h: 40,
+            label: 'ENTER NOW',
+            variant: 'primary',
+            onClick: () => this.transitionTo(GAME_STATES.PLAYING),
+          },
+        ];
+      case GAME_STATES.PLAYING:
+        return [
+          {
+            id: 'restart-playing',
+            x: 966,
+            y: 44,
+            w: 112,
+            h: 36,
+            label: 'RESTART (R)',
+            variant: 'secondary',
+            onClick: () => this.transitionTo(GAME_STATES.LEVEL_INTRO),
+          },
+          {
+            id: 'pause-playing',
+            x: 1090,
+            y: 44,
+            w: 112,
+            h: 36,
+            label: 'PAUSE (P)',
+            variant: 'primary',
+            onClick: () => this.transitionTo(GAME_STATES.PAUSED),
+          },
+        ];
+      case GAME_STATES.PAUSED:
+        return [
+          {
+            id: 'resume-game',
+            x: cx - 125,
+            y: 364,
+            w: 250,
+            h: 42,
+            label: 'RESUME',
+            variant: 'primary',
+            onClick: () => this.transitionTo(GAME_STATES.PLAYING),
+          },
+          {
+            id: 'restart-from-pause',
+            x: cx - 125,
+            y: 416,
+            w: 250,
+            h: 40,
+            label: 'RESTART LEVEL',
+            variant: 'secondary',
+            onClick: () => this.transitionTo(GAME_STATES.LEVEL_INTRO),
+          },
+          {
+            id: 'title-from-pause',
+            x: cx - 125,
+            y: 466,
+            w: 250,
+            h: 40,
+            label: 'TITLE SCREEN',
+            variant: 'secondary',
+            onClick: () => this.transitionTo(GAME_STATES.TITLE),
+          },
+        ];
+      case GAME_STATES.LEVEL_CLEAR:
+        return [
+          {
+            id: 'next-level',
+            x: cx - 125,
+            y: 404,
+            w: 250,
+            h: 42,
+            label: 'NEXT LEVEL',
+            variant: 'primary',
+            onClick: () => this.transitionTo(GAME_STATES.LEVEL_INTRO),
+          },
+          {
+            id: 'title-from-clear',
+            x: cx - 125,
+            y: 454,
+            w: 250,
+            h: 38,
+            label: 'TITLE SCREEN',
+            variant: 'secondary',
+            onClick: () => this.transitionTo(GAME_STATES.TITLE),
+          },
+        ];
+      case GAME_STATES.GAME_OVER:
+        return [
+          {
+            id: 'retry-level',
+            x: cx - 125,
+            y: 412,
+            w: 250,
+            h: 42,
+            label: 'RETRY LEVEL',
+            variant: 'danger',
+            onClick: () => this.transitionTo(GAME_STATES.LEVEL_INTRO),
+          },
+          {
+            id: 'title-from-gameover',
+            x: cx - 125,
+            y: 462,
+            w: 250,
+            h: 38,
+            label: 'TITLE SCREEN',
+            variant: 'secondary',
+            onClick: () => this.transitionTo(GAME_STATES.TITLE),
+          },
+        ];
+      default:
+        return [];
     }
-    const rawDt = (now - this._lastTimestamp) / 1000;
-    const dt = Math.min(Math.max(rawDt, 0), 0.1);
-    this._lastTimestamp = now;
-    this._elapsed += dt;
-
-    this.update(dt);
-    this.render(now);
-
-    this._rafId = requestAnimationFrame(this._boundFrame);
   }
 
-  /**
-   * Updates per-frame state.
-   * @param {number} _dt
-   */
-  update(_dt) {
-    // Phase 1 initializes the viewport and ambient studio stage.
+  _fixedUpdate(dt, simTime) {
+    this._uiElapsed += dt;
+    this.stateMachine.update(dt, simTime);
   }
 
-  /**
-   * Renders the Renaissance parchment fresco stage in 1280x720 logical coordinates.
-   * @param {number} _now
-   */
-  render(_now) {
+  _render(alpha, frameDt, now) {
     if (!this.viewport) {
       return;
     }
-    const ctx = this.ctx;
-    this.viewport.applyTransform(ctx);
-
-    this._drawParchmentBackdrop(ctx);
-    this._drawDomeBlueprint(ctx);
-    this._drawInnerFrame(ctx);
-    this._drawAtelierCrest(ctx);
+    this.viewport.applyTransform(this.ctx);
+    this.stateMachine.render(this.ctx, { alpha, frameDt, now });
   }
 
-  _drawParchmentBackdrop(ctx) {
-    const centerX = LOGICAL_WIDTH * 0.5;
-    const centerY = LOGICAL_HEIGHT * 0.46;
-
-    const bgGrad = ctx.createRadialGradient(
-      centerX,
-      centerY,
-      80,
-      centerX,
-      centerY,
-      LOGICAL_WIDTH * 0.68
-    );
-    bgGrad.addColorStop(0, PALETTE.parchmentCenter);
-    bgGrad.addColorStop(0.62, PALETTE.parchmentMid);
-    bgGrad.addColorStop(1, PALETTE.parchmentEdge);
-
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
-
-    // Subtle warm workshop lamp shimmer centered on the oculus.
-    const pulse = 0.045 + Math.sin(this._elapsed * 1.1) * 0.012;
-    const glow = ctx.createRadialGradient(centerX, 340, 10, centerX, 340, 380);
-    glow.addColorStop(0, `rgba(255, 246, 218, ${pulse.toFixed(4)})`);
-    glow.addColorStop(1, 'rgba(255, 246, 218, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+  _attachInput() {
+    this.canvas.addEventListener('pointermove', this._boundPointerMove);
+    this.canvas.addEventListener('pointerleave', this._boundPointerLeave);
+    this.canvas.addEventListener('click', this._boundClick);
+    window.addEventListener('keydown', this._boundKeyDown);
+    document.addEventListener('visibilitychange', this._boundVisibilityPause);
   }
 
-  _drawDomeBlueprint(ctx) {
-    const cx = LOGICAL_WIDTH * 0.5;
-    const cy = 345;
-
-    ctx.save();
-
-    // Subtle architectural drafting grid (80px module).
-    ctx.strokeStyle = 'rgba(60, 44, 28, 0.055)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = 80; x < LOGICAL_WIDTH; x += 80) {
-      ctx.moveTo(x, 24);
-      ctx.lineTo(x, LOGICAL_HEIGHT - 24);
-    }
-    for (let y = 80; y < LOGICAL_HEIGHT; y += 80) {
-      ctx.moveTo(24, y);
-      ctx.lineTo(LOGICAL_WIDTH - 24, y);
-    }
-    ctx.stroke();
-
-    // Concentric dome vault guidelines in sepia & sinopia ink.
-    const vaultRadii = [145, 220, 305, 420, 560];
-    vaultRadii.forEach((radius, idx) => {
-      ctx.strokeStyle = idx % 2 === 0 ? PALETTE.sepiaLine : PALETTE.sinopia;
-      ctx.lineWidth = idx === 2 ? 1.25 : 1;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.stroke();
-    });
-
-    // Diagonal dome rib lines radiating from the oculus center.
-    ctx.strokeStyle = 'rgba(58, 43, 29, 0.1)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let i = 0; i < 12; i += 1) {
-      const angle = (i * Math.PI) / 6;
-      ctx.moveTo(cx + Math.cos(angle) * 145, cy + Math.sin(angle) * 145);
-      ctx.lineTo(cx + Math.cos(angle) * 560, cy + Math.sin(angle) * 560);
-    }
-    ctx.stroke();
-
-    // Center plumb axis.
-    ctx.strokeStyle = 'rgba(164, 74, 50, 0.22)';
-    ctx.setLineDash([6, 6]);
-    ctx.beginPath();
-    ctx.moveTo(cx, 30);
-    ctx.lineTo(cx, LOGICAL_HEIGHT - 30);
-    ctx.moveTo(36, cy);
-    ctx.lineTo(LOGICAL_WIDTH - 36, cy);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.restore();
+  _handlePointerMove(event) {
+    this._pointer = this.viewport.screenToLogical(event.clientX, event.clientY);
+    this._refreshHoverState();
   }
 
-  _drawInnerFrame(ctx) {
-    const outerPad = 20;
-    const innerPad = 28;
-
-    ctx.save();
-
-    // Outer dark-slate ink border.
-    ctx.strokeStyle = PALETTE.slateAccent;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(
-      outerPad,
-      outerPad,
-      LOGICAL_WIDTH - outerPad * 2,
-      LOGICAL_HEIGHT - outerPad * 2
-    );
-
-    // Inner gold-leaf fillet rule.
-    ctx.strokeStyle = PALETTE.goldLeaf;
-    ctx.lineWidth = 1.25;
-    ctx.strokeRect(
-      innerPad,
-      innerPad,
-      LOGICAL_WIDTH - innerPad * 2,
-      LOGICAL_HEIGHT - innerPad * 2
-    );
-
-    // Subtle calibration ticks along top & bottom edges.
-    ctx.strokeStyle = 'rgba(42, 31, 21, 0.28)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = 120; x <= LOGICAL_WIDTH - 120; x += 80) {
-      const tickLen = x === LOGICAL_WIDTH / 2 ? 10 : 6;
-      ctx.moveTo(x, outerPad);
-      ctx.lineTo(x, outerPad + tickLen);
-      ctx.moveTo(x, LOGICAL_HEIGHT - outerPad);
-      ctx.lineTo(x, LOGICAL_HEIGHT - outerPad - tickLen);
-    }
-    ctx.stroke();
-
-    const rosetteOffset = 46;
-    drawCornerRosette(ctx, rosetteOffset, rosetteOffset, 10);
-    drawCornerRosette(ctx, LOGICAL_WIDTH - rosetteOffset, rosetteOffset, 10);
-    drawCornerRosette(ctx, rosetteOffset, LOGICAL_HEIGHT - rosetteOffset, 10);
-    drawCornerRosette(ctx, LOGICAL_WIDTH - rosetteOffset, LOGICAL_HEIGHT - rosetteOffset, 10);
-
-    ctx.restore();
+  _handlePointerLeave() {
+    this._pointer = { x: 0, y: 0, inside: false };
+    this._hoveredButtonId = null;
+    this.canvas.style.cursor = 'default';
   }
 
-  _drawAtelierCrest(ctx) {
-    const cx = LOGICAL_WIDTH * 0.5;
-    const cy = 345;
+  _refreshHoverState() {
+    const buttons = this._getButtonsForState(this.stateMachine.state);
+    const match = buttons.find((button) => isPointInsideButton(this._pointer, button));
+    this._hoveredButtonId = match ? match.id : null;
+    this.canvas.style.cursor = match ? 'pointer' : 'default';
+  }
 
-    ctx.save();
+  _handleCanvasClick(event) {
+    const point = this.viewport.screenToLogical(event.clientX, event.clientY);
+    const buttons = this._getButtonsForState(this.stateMachine.state);
+    const match = buttons.find((button) => isPointInsideButton(point, button));
+    if (match && typeof match.onClick === 'function') {
+      match.onClick();
+    }
+  }
 
-    // Central oculus medallion behind the cartouche plaque.
-    ctx.strokeStyle = 'rgba(37, 45, 57, 0.35)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 182, 0, Math.PI * 2);
-    ctx.stroke();
+  _handleKeyDown(event) {
+    if (event.repeat) {
+      return;
+    }
+    const { code } = event;
+    const state = this.stateMachine.state;
 
-    ctx.strokeStyle = 'rgba(201, 152, 63, 0.45)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 172, 0, Math.PI * 2);
-    ctx.stroke();
+    if (state === GAME_STATES.TITLE) {
+      if (code === 'Enter' || code === 'Space') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.LEVEL_INTRO);
+      }
+      return;
+    }
 
-    // Chamfered Renaissance parchment cartouche plaque.
-    const plaqueW = 540;
-    const plaqueH = 196;
-    const cut = 18;
-    const x0 = cx - plaqueW * 0.5;
-    const y0 = cy - plaqueH * 0.5;
-    const x1 = cx + plaqueW * 0.5;
-    const y1 = cy + plaqueH * 0.5;
+    if (state === GAME_STATES.LEVEL_INTRO) {
+      if (code === 'Enter' || code === 'Space') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.PLAYING);
+      } else if (code === 'Escape') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.TITLE);
+      }
+      return;
+    }
 
-    const traceChamferRect = (inset) => {
-      const ix0 = x0 + inset;
-      const iy0 = y0 + inset;
-      const ix1 = x1 - inset;
-      const iy1 = y1 - inset;
-      const icut = Math.max(4, cut - inset * 0.5);
-      ctx.beginPath();
-      ctx.moveTo(ix0 + icut, iy0);
-      ctx.lineTo(ix1 - icut, iy0);
-      ctx.lineTo(ix1, iy0 + icut);
-      ctx.lineTo(ix1, iy1 - icut);
-      ctx.lineTo(ix1 - icut, iy1);
-      ctx.lineTo(ix0 + icut, iy1);
-      ctx.lineTo(ix0, iy1 - icut);
-      ctx.lineTo(ix0, iy0 + icut);
-      ctx.closePath();
-    };
+    if (state === GAME_STATES.PLAYING) {
+      if (code === 'KeyP' || code === 'Escape') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.PAUSED);
+      } else if (code === 'KeyR') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.LEVEL_INTRO);
+      }
+      return;
+    }
 
-    ctx.fillStyle = 'rgba(243, 231, 207, 0.94)';
-    traceChamferRect(0);
-    ctx.fill();
+    if (state === GAME_STATES.PAUSED) {
+      if (code === 'KeyP' || code === 'Escape' || code === 'Space' || code === 'Enter') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.PLAYING);
+      } else if (code === 'KeyR') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.LEVEL_INTRO);
+      }
+      return;
+    }
 
-    ctx.strokeStyle = PALETTE.slateAccent;
-    ctx.lineWidth = 2;
-    traceChamferRect(0);
-    ctx.stroke();
+    if (state === GAME_STATES.LEVEL_CLEAR) {
+      if (code === 'Enter' || code === 'Space') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.LEVEL_INTRO);
+      }
+      return;
+    }
 
-    ctx.strokeStyle = PALETTE.goldLeaf;
-    ctx.lineWidth = 1.25;
-    traceChamferRect(7);
-    ctx.stroke();
+    if (state === GAME_STATES.GAME_OVER) {
+      if (code === 'Enter' || code === 'Space' || code === 'KeyR') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.LEVEL_INTRO);
+      }
+    }
+  }
 
-    // Minimalist metronome-spire ornament above title.
-    ctx.strokeStyle = PALETTE.inkDark;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - 72);
-    ctx.lineTo(cx - 16, cy - 38);
-    ctx.lineTo(cx + 16, cy - 38);
-    ctx.closePath();
-    ctx.stroke();
-
-    ctx.strokeStyle = PALETTE.goldLeaf;
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - 42);
-    ctx.lineTo(cx + 11, cy - 68);
-    ctx.stroke();
-
-    ctx.fillStyle = PALETTE.goldBright;
-    ctx.strokeStyle = PALETTE.inkDark;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(cx + 11, cy - 68, 4.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Title typography.
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-
-    ctx.fillStyle = PALETTE.inkDark;
-    ctx.font = '600 40px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-    ctx.fillText('FRESCO METRONOME', cx, cy + 2);
-
-    // Ornate gold & slate divider rule.
-    ctx.strokeStyle = PALETTE.goldLeaf;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(cx - 180, cy + 32);
-    ctx.lineTo(cx - 14, cy + 32);
-    ctx.moveTo(cx + 14, cy + 32);
-    ctx.lineTo(cx + 180, cy + 32);
-    ctx.stroke();
-
-    ctx.fillStyle = PALETTE.goldLeaf;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy + 26);
-    ctx.lineTo(cx + 6, cy + 32);
-    ctx.lineTo(cx, cy + 38);
-    ctx.lineTo(cx - 6, cy + 32);
-    ctx.closePath();
-    ctx.fill();
-
-    // Subtitle.
-    ctx.fillStyle = PALETTE.inkMuted;
-    ctx.font = '600 14px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-    ctx.fillText('G1679  ·  RENAISSANCE DOME ATELIER', cx, cy + 58);
-
-    // Bottom viewport specification plate.
-    ctx.fillStyle = 'rgba(44, 32, 21, 0.5)';
-    ctx.font = '500 12px "Segoe UI", system-ui, -apple-system, sans-serif';
-    ctx.fillText(
-      `1280 × 720 LOGICAL STAGE  ·  16:9 VIEWPORT  ·  DPR ${this.viewport.dpr.toFixed(2)}×`,
-      cx,
-      LOGICAL_HEIGHT - 44
-    );
-
-    ctx.restore();
+  _handleVisibilityAutoPause() {
+    if (document.hidden && this.stateMachine.state === GAME_STATES.PLAYING) {
+      this.transitionTo(GAME_STATES.PAUSED);
+    }
   }
 }
 

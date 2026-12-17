@@ -5,12 +5,14 @@ import { CanvasViewport, LOGICAL_WIDTH } from './core/viewport.js';
 import { NODE_CHARGE } from './entities/Node.js';
 import { areAllPlatformsSynced } from './entities/Platform.js';
 import { SlideController } from './input/slideController.js';
-import { CAMPAIGN_LEVELS, getLevelConfig, loadLevel } from './levels/levelData.js';
+import { CAMPAIGN_LEVELS, getLevelConfig, loadLevel, toRomanNumeral } from './levels/levelData.js';
 import { BackgroundRenderer } from './render/backgroundRenderer.js';
 import {
+  DOME_MAP_LAYOUT,
   renderGameOverOverlay,
   renderLevelClearOverlay,
   renderLevelIntroScreen,
+  renderLevelSelectScreen,
   renderPauseOverlay,
   renderPlayingStage,
   renderTitleScreen,
@@ -19,6 +21,7 @@ import { ChargeHazardSystem } from './systems/chargeHazard.js';
 import { Metronome } from './systems/Metronome.js';
 import { ParticleSystem } from './systems/ParticleSystem.js';
 import { PlasterSystem } from './systems/PlasterSystem.js';
+import { ProgressionStore } from './systems/ProgressionStore.js';
 import { TutorialGuide } from './ui/tutorialRenderer.js';
 
 const LEVEL_INTRO_DURATION = 1.8;
@@ -63,8 +66,11 @@ class FrescoMetronomeApp {
       syncHoldTime: 0,
       playTime: 0,
       failureReason: '',
+      lastClearResult: null,
     };
 
+    this.progression = new ProgressionStore({ totalLevels: CAMPAIGN_LEVELS.length });
+    this._selectedMapIndex = this.progression.data.lastPlayedIndex;
     this._uiElapsed = 0;
     this._hoveredButtonId = null;
     this._pointer = { x: 0, y: 0, inside: false };
@@ -162,7 +168,7 @@ class FrescoMetronomeApp {
       },
     });
 
-    this.loadLevelByIndex(0);
+    this.loadLevelByIndex(this.progression.data.lastPlayedIndex);
 
     this.stateMachine = new GameStateMachine({
       initialState: GAME_STATES.TITLE,
@@ -255,6 +261,7 @@ class FrescoMetronomeApp {
     this.session.syncHoldTime = 0;
     this.session.playTime = 0;
     this.session.failureReason = '';
+    this.session.lastClearResult = null;
 
     this.metronome.configure(bundle.metronomeConfig);
     this.plasterSystem.configure(this.railNetwork, bundle.plasterConfig);
@@ -301,6 +308,26 @@ class FrescoMetronomeApp {
             elapsed: this._uiElapsed,
             dpr: this.viewport.dpr,
             buttons: this._getButtonsForState(GAME_STATES.TITLE),
+            hoveredButtonId: this._hoveredButtonId,
+            backgroundRenderer: this.backgroundRenderer,
+            campaignSummary: this.progression.getCampaignSummary(CAMPAIGN_LEVELS),
+          });
+        },
+      },
+      [GAME_STATES.LEVEL_SELECT]: {
+        onEnter: () => {
+          const maxIdx = Math.max(0, CAMPAIGN_LEVELS.length - 1);
+          this._selectedMapIndex = Math.min(maxIdx, Math.max(0, this.progression.data.lastPlayedIndex));
+        },
+        onRender: (ctx) => {
+          renderLevelSelectScreen(ctx, {
+            elapsed: this._uiElapsed,
+            dpr: this.viewport.dpr,
+            levels: CAMPAIGN_LEVELS,
+            progression: this.progression,
+            summary: this.progression.getCampaignSummary(CAMPAIGN_LEVELS),
+            focusedIndex: this._selectedMapIndex,
+            buttons: this._getButtonsForState(GAME_STATES.LEVEL_SELECT),
             hoveredButtonId: this._hoveredButtonId,
             backgroundRenderer: this.backgroundRenderer,
           });
@@ -384,12 +411,17 @@ class FrescoMetronomeApp {
           if (from !== GAME_STATES.PAUSED) {
             this.session.playTime = 0;
             this.session.syncHoldTime = 0;
+            this.session.lastClearResult = null;
             this.chargeHazard.reset();
             this.plasterSystem.reset(this.railNetwork);
             this.particles.reset();
             this.tutorialGuide.reset();
             this._prevNearMissMap.clear();
             this.chargeHazard.evaluate(this.railNetwork, this.nodes);
+            if (this.progression && this.levelBundle) {
+              this.progression.setLastPlayed(this.session.levelIndex);
+              this.progression.recordAttempt(this.levelBundle.meta.id);
+            }
           }
         },
         onExit: () => {
@@ -474,6 +506,14 @@ class FrescoMetronomeApp {
       },
       [GAME_STATES.LEVEL_CLEAR]: {
         onEnter: () => {
+          const peakPlaster = this.plasterSystem ? this.plasterSystem.getPeakSaturation() : 0;
+          this.session.lastClearResult = this.progression.recordLevelClear({
+            levelIndex: this.session.levelIndex,
+            levelId: this.levelBundle.meta.id,
+            levelNumber: this.levelBundle.meta.number,
+            playTime: this.session.playTime,
+            peakPlaster,
+          });
           this.soundscape.playLevelClear();
           for (const p of this.platforms) {
             this.particles.emitGoldLeafBurst(p.x, p.y, 26);
@@ -488,6 +528,7 @@ class FrescoMetronomeApp {
           renderLevelClearOverlay(ctx, {
             levelTitle: this.session.levelTitle,
             playTime: this.session.playTime,
+            clearResult: this.session.lastClearResult,
             buttons: this._getButtonsForState(GAME_STATES.LEVEL_CLEAR),
             hoveredButtonId: this._hoveredButtonId,
           });
@@ -612,19 +653,115 @@ class FrescoMetronomeApp {
   _getButtonsForState(state) {
     const cx = LOGICAL_WIDTH * 0.5;
     switch (state) {
-      case GAME_STATES.TITLE:
+      case GAME_STATES.TITLE: {
+        const summary = this.progression.getCampaignSummary(CAMPAIGN_LEVELS);
+        const resumeIdx = this.progression.isLevelUnlocked(summary.lastPlayedIndex)
+          ? summary.lastPlayedIndex
+          : 0;
+        const hasProgress = summary.completedCount > 0 || summary.highestUnlockedIndex > 0;
         return [
           {
             id: 'start-game',
-            x: cx - 135,
-            y: 484,
-            w: 270,
+            x: cx - 145,
+            y: 462,
+            w: 290,
             h: 46,
-            label: 'BEGIN APPRENTICESHIP',
+            label: hasProgress
+              ? `CONTINUE · LEVEL ${toRomanNumeral(resumeIdx + 1)}`
+              : 'BEGIN APPRENTICESHIP',
             variant: 'primary',
-            onClick: () => this.transitionTo(GAME_STATES.LEVEL_INTRO),
+            onClick: () =>
+              this.transitionTo(GAME_STATES.LEVEL_INTRO, {
+                levelIndex: resumeIdx,
+                reload: true,
+              }),
+          },
+          {
+            id: 'open-level-select',
+            x: cx - 145,
+            y: 518,
+            w: 290,
+            h: 40,
+            label: 'DOME MAP · 7 LEVELS',
+            variant: 'secondary',
+            onClick: () => this.transitionTo(GAME_STATES.LEVEL_SELECT),
           },
         ];
+      }
+      case GAME_STATES.LEVEL_SELECT: {
+        const buttons = [];
+        for (let i = 0; i < DOME_MAP_LAYOUT.length; i += 1) {
+          if (!this.progression.isLevelUnlocked(i)) continue;
+          const slot = DOME_MAP_LAYOUT[i];
+          buttons.push({
+            id: `select-level-${i + 1}`,
+            x: slot.cx - slot.w * 0.5,
+            y: slot.cy - slot.h * 0.5,
+            w: slot.w,
+            h: slot.h,
+            label: '',
+            visible: false,
+            onClick: () => {
+              this._selectedMapIndex = i;
+              this.transitionTo(GAME_STATES.LEVEL_INTRO, {
+                levelIndex: i,
+                reload: true,
+              });
+            },
+          });
+        }
+
+        const summary = this.progression.getCampaignSummary(CAMPAIGN_LEVELS);
+        const allOpen =
+          summary.allUnlockedOverride || summary.highestUnlockedIndex >= CAMPAIGN_LEVELS.length - 1;
+        buttons.push(
+          {
+            id: 'back-to-title',
+            x: cx - 325,
+            y: 582,
+            w: 200,
+            h: 40,
+            label: 'BACK TO TITLE',
+            variant: 'secondary',
+            onClick: () => this.transitionTo(GAME_STATES.TITLE),
+          },
+          {
+            id: 'enter-selected-level',
+            x: cx - 105,
+            y: 582,
+            w: 210,
+            h: 40,
+            label: `ENTER LEVEL ${toRomanNumeral(this._selectedMapIndex + 1)}`,
+            variant: 'primary',
+            onClick: () => {
+              if (this.progression.isLevelUnlocked(this._selectedMapIndex)) {
+                this.transitionTo(GAME_STATES.LEVEL_INTRO, {
+                  levelIndex: this._selectedMapIndex,
+                  reload: true,
+                });
+              }
+            },
+          },
+          {
+            id: 'toggle-unlock-save',
+            x: cx + 125,
+            y: 582,
+            w: 200,
+            h: 40,
+            label: allOpen ? 'RESET PROGRESS' : 'UNLOCK ALL VAULTS',
+            variant: allOpen ? 'danger' : 'secondary',
+            onClick: () => {
+              if (allOpen) {
+                this.progression.reset();
+                this._selectedMapIndex = 0;
+              } else {
+                this.progression.unlockAll();
+              }
+            },
+          }
+        );
+        return buttons;
+      }
       case GAME_STATES.LEVEL_INTRO:
         return [
           {
@@ -694,12 +831,22 @@ class FrescoMetronomeApp {
             onClick: () => this.transitionTo(GAME_STATES.LEVEL_INTRO),
           },
           {
-            id: 'title-from-pause',
+            id: 'map-from-pause',
             x: cx - 125,
             y: 466,
-            w: 250,
+            w: 120,
             h: 40,
-            label: 'TITLE SCREEN',
+            label: 'DOME MAP',
+            variant: 'secondary',
+            onClick: () => this.transitionTo(GAME_STATES.LEVEL_SELECT),
+          },
+          {
+            id: 'title-from-pause',
+            x: cx + 5,
+            y: 466,
+            w: 120,
+            h: 40,
+            label: 'TITLE',
             variant: 'secondary',
             onClick: () => this.transitionTo(GAME_STATES.TITLE),
           },
@@ -709,9 +856,9 @@ class FrescoMetronomeApp {
         return [
           {
             id: 'next-level',
-            x: cx - 125,
-            y: 404,
-            w: 250,
+            x: cx - 130,
+            y: 406,
+            w: 260,
             h: 42,
             label: hasNextLevel ? 'NEXT LEVEL' : 'REPLAY LEVEL',
             variant: 'primary',
@@ -722,11 +869,21 @@ class FrescoMetronomeApp {
               }),
           },
           {
+            id: 'map-from-clear',
+            x: cx - 130,
+            y: 458,
+            w: 125,
+            h: 36,
+            label: 'DOME MAP',
+            variant: 'secondary',
+            onClick: () => this.transitionTo(GAME_STATES.LEVEL_SELECT),
+          },
+          {
             id: 'title-from-clear',
-            x: cx - 125,
-            y: 454,
-            w: 250,
-            h: 38,
+            x: cx + 5,
+            y: 458,
+            w: 125,
+            h: 36,
             label: 'TITLE SCREEN',
             variant: 'secondary',
             onClick: () => this.transitionTo(GAME_STATES.TITLE),
@@ -737,20 +894,30 @@ class FrescoMetronomeApp {
         return [
           {
             id: 'retry-level',
-            x: cx - 125,
+            x: cx - 130,
             y: 412,
-            w: 250,
+            w: 260,
             h: 42,
             label: 'RETRY LEVEL',
             variant: 'danger',
             onClick: () => this.transitionTo(GAME_STATES.LEVEL_INTRO),
           },
           {
+            id: 'map-from-gameover',
+            x: cx - 130,
+            y: 464,
+            w: 125,
+            h: 36,
+            label: 'DOME MAP',
+            variant: 'secondary',
+            onClick: () => this.transitionTo(GAME_STATES.LEVEL_SELECT),
+          },
+          {
             id: 'title-from-gameover',
-            x: cx - 125,
-            y: 462,
-            w: 250,
-            h: 38,
+            x: cx + 5,
+            y: 464,
+            w: 125,
+            h: 36,
             label: 'TITLE SCREEN',
             variant: 'secondary',
             onClick: () => this.transitionTo(GAME_STATES.TITLE),
@@ -888,7 +1055,62 @@ class FrescoMetronomeApp {
     if (state === GAME_STATES.TITLE) {
       if (code === 'Enter' || code === 'Space') {
         event.preventDefault();
-        this.transitionTo(GAME_STATES.LEVEL_INTRO);
+        const resumeIdx = this.progression.isLevelUnlocked(this.progression.data.lastPlayedIndex)
+          ? this.progression.data.lastPlayedIndex
+          : 0;
+        this.transitionTo(GAME_STATES.LEVEL_INTRO, {
+          levelIndex: resumeIdx,
+          reload: resumeIdx !== this.session.levelIndex,
+        });
+      } else if (code === 'KeyD' || code === 'KeyL') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.LEVEL_SELECT);
+      }
+      return;
+    }
+
+    if (state === GAME_STATES.LEVEL_SELECT) {
+      const digitMatch = /^(?:Digit|Numpad)([1-7])$/.exec(code);
+      if (digitMatch) {
+        const idx = Number(digitMatch[1]) - 1;
+        if (this.progression.isLevelUnlocked(idx)) {
+          event.preventDefault();
+          this._selectedMapIndex = idx;
+          this.transitionTo(GAME_STATES.LEVEL_INTRO, { levelIndex: idx, reload: true });
+        }
+        return;
+      }
+
+      if (code === 'ArrowRight' || code === 'ArrowUp' || code === 'KeyD' || code === 'KeyW') {
+        event.preventDefault();
+        for (let step = 1; step <= CAMPAIGN_LEVELS.length; step += 1) {
+          const cand = (this._selectedMapIndex + step) % CAMPAIGN_LEVELS.length;
+          if (this.progression.isLevelUnlocked(cand)) {
+            this._selectedMapIndex = cand;
+            break;
+          }
+        }
+      } else if (code === 'ArrowLeft' || code === 'ArrowDown' || code === 'KeyA' || code === 'KeyS') {
+        event.preventDefault();
+        for (let step = 1; step <= CAMPAIGN_LEVELS.length; step += 1) {
+          const cand =
+            (this._selectedMapIndex - step + CAMPAIGN_LEVELS.length) % CAMPAIGN_LEVELS.length;
+          if (this.progression.isLevelUnlocked(cand)) {
+            this._selectedMapIndex = cand;
+            break;
+          }
+        }
+      } else if (code === 'Enter' || code === 'Space') {
+        event.preventDefault();
+        if (this.progression.isLevelUnlocked(this._selectedMapIndex)) {
+          this.transitionTo(GAME_STATES.LEVEL_INTRO, {
+            levelIndex: this._selectedMapIndex,
+            reload: true,
+          });
+        }
+      } else if (code === 'Escape') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.TITLE);
       }
       return;
     }

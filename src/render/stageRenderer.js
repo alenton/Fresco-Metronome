@@ -216,34 +216,29 @@ function drawOrnamentalDivider(ctx, cx, y, halfWidth = 170) {
 
 export function renderTitleScreen(
   ctx,
-  { elapsed, dpr, buttons, hoveredButtonId, backgroundRenderer = null }
+  {
+    elapsed = 0,
+    dpr = 1,
+    buttons = [],
+    hoveredButtonId = null,
+    backgroundRenderer = null,
+    campaignSummary = null,
+  }
 ) {
   drawAtelierBackdrop(ctx, elapsed, { dpr, washAlpha: 0.08, backgroundRenderer });
 
   const cx = LOGICAL_WIDTH * 0.5;
-  const cy = 328;
+  const cy = 296;
 
-  ctx.save();
-  ctx.strokeStyle = 'rgba(37, 45, 57, 0.35)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 186, 0, Math.PI * 2);
-  ctx.stroke();
+  drawTitleAtelierIllustration(ctx, cx, cy, elapsed);
 
-  ctx.strokeStyle = 'rgba(201, 152, 63, 0.45)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 176, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-
-  drawChamferPlaque(ctx, { cx, cy, width: 560, height: 214, cut: 18 });
+  drawChamferPlaque(ctx, { cx, cy, width: 620, height: 274, cut: 18 });
 
   // Pendulum emblem inside title cartouche.
-  const swing = Math.sin(elapsed * 2.2) * 0.35;
+  const swing = Math.sin(elapsed * 2.2) * 0.36;
   const pivotX = cx;
-  const pivotY = cy - 42;
-  const armLen = 30;
+  const pivotY = cy - 64;
+  const armLen = 32;
   const tipX = pivotX + Math.sin(swing) * armLen;
   const tipY = pivotY - Math.cos(swing) * armLen;
 
@@ -251,9 +246,9 @@ export function renderTitleScreen(
   ctx.strokeStyle = PALETTE.inkDark;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(cx, cy - 78);
-  ctx.lineTo(cx - 16, cy - 40);
-  ctx.lineTo(cx + 16, cy - 40);
+  ctx.moveTo(cx, cy - 102);
+  ctx.lineTo(cx - 17, cy - 62);
+  ctx.lineTo(cx + 17, cy - 62);
   ctx.closePath();
   ctx.stroke();
 
@@ -276,13 +271,50 @@ export function renderTitleScreen(
   ctx.textBaseline = 'middle';
   ctx.fillStyle = PALETTE.inkDark;
   ctx.font = '600 40px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-  ctx.fillText('FRESCO METRONOME', cx, cy + 2);
+  ctx.fillText('FRESCO METRONOME', cx, cy - 16);
 
-  drawOrnamentalDivider(ctx, cx, cy + 32, 180);
+  drawOrnamentalDivider(ctx, cx, cy + 14, 210);
 
   ctx.fillStyle = PALETTE.inkMuted;
-  ctx.font = '600 14px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-  ctx.fillText('G1679  ·  RENAISSANCE DOME ATELIER', cx, cy + 60);
+  ctx.font = '600 13.5px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
+  ctx.fillText('G1679  ·  RENAISSANCE DOME ATELIER', cx, cy + 38);
+
+  // Three concise pill rules along the lower cartouche frieze.
+  const rules = [
+    { label: 'SEPARATE  +  &  -  SAME CHARGES', color: '#9c6c22' },
+    { label: 'MATCH  PENDULUM  CADENCE', color: PALETTE.slateAccent },
+    { label: 'WIPE  WET  LIME  PLASTER', color: PALETTE.terracotta },
+  ];
+  const chipW = 180;
+  const chipGap = 12;
+  const startChipX = cx - chipW - chipGap;
+  for (let i = 0; i < rules.length; i += 1) {
+    const rcx = startChipX + i * (chipW + chipGap);
+    const rcy = cy + 72;
+    ctx.fillStyle = 'rgba(37, 45, 57, 0.08)';
+    traceChamferRect(ctx, rcx, rcy, chipW, 24, 6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(58, 43, 29, 0.24)';
+    ctx.lineWidth = 1;
+    traceChamferRect(ctx, rcx, rcy, chipW, 24, 6);
+    ctx.stroke();
+
+    ctx.fillStyle = rules[i].color;
+    ctx.font = '700 9.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+    ctx.fillText(rules[i].label, rcx, rcy + 0.5);
+  }
+
+  // Campaign progress badge inside cartouche footer.
+  if (campaignSummary) {
+    const { totalStars = 0, maxStars = 21, completedCount = 0, totalLevels = 7 } = campaignSummary;
+    const summaryText =
+      completedCount > 0 || totalStars > 0
+        ? `CAMPAIGN PROGRESS  ·  ${completedCount} / ${totalLevels} VAULTS  ·  ${totalStars} / ${maxStars} STARS`
+        : 'SEVEN DOME VAULTS  ·  APPRENTICE TO GRAND CUPOLA';
+    ctx.fillStyle = completedCount > 0 ? '#7d5717' : 'rgba(44, 32, 21, 0.58)';
+    ctx.font = '700 10.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+    ctx.fillText(summaryText, cx, cy + 106);
+  }
   ctx.restore();
 
   for (const button of buttons) {
@@ -293,11 +325,384 @@ export function renderTitleScreen(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = 'rgba(44, 32, 21, 0.72)';
-  ctx.font = '600 12px "Segoe UI", system-ui, -apple-system, sans-serif';
-  ctx.fillText('PRESS ENTER OR SPACE TO ENTER THE SCAFFOLD', cx, 558);
+  ctx.font = '600 11.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText('ENTER / SPACE: START CAMPAIGN   ·   D / L: DOME MAP', cx, 594);
   ctx.restore();
 
   drawFooterPlate(ctx, `1280 × 720 LOGICAL STAGE  ·  DPR ${dpr.toFixed(2)}×`);
+}
+
+function drawTitleAtelierIllustration(ctx, cx, cy, elapsed) {
+  ctx.save();
+
+  // Outer engraved dome compass rings behind cartouche.
+  ctx.strokeStyle = 'rgba(37, 45, 57, 0.34)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 238, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(201, 152, 63, 0.45)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 224, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Brass astrolabe radial degree ticks.
+  ctx.strokeStyle = 'rgba(130, 96, 40, 0.36)';
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < 24; i += 1) {
+    const a = (i / 24) * Math.PI * 2;
+    const r0 = 224;
+    const r1 = i % 3 === 0 ? 246 : 234;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.stroke();
+  }
+
+  // Symmetrical flanking brass rail miniatures & charged mosaic nodes.
+  const leftRailX0 = 108;
+  const leftRailX1 = 304;
+  const rightRailX0 = 976;
+  const rightRailX1 = 1172;
+  const railY = 300;
+  const osc = Math.sin(elapsed * 1.45);
+
+  for (const [x0, x1] of [
+    [leftRailX0, leftRailX1],
+    [rightRailX0, rightRailX1],
+  ]) {
+    ctx.fillStyle = 'rgba(42, 31, 21, 0.35)';
+    ctx.fillRect(x0, railY - 6, x1 - x0, 12);
+    ctx.strokeStyle = PALETTE.goldLeaf;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x0, railY - 6, x1 - x0, 12);
+  }
+
+  // Left + Sun-Gold mosaic node & right - Lapis-Cobalt mosaic node gently cruising their rails.
+  const posX = (leftRailX0 + leftRailX1) * 0.5 + osc * 52;
+  const negX = (rightRailX0 + rightRailX1) * 0.5 - osc * 52;
+
+  drawIllustrationNode(ctx, posX, railY, '+', '#e8b64c', '#fff4cc', '#70490f');
+  drawIllustrationNode(ctx, negX, railY, '-', '#3a75a6', '#d6ecff', '#16324c');
+
+  // Suspended flanking timber scaffold miniature platforms hanging beside the cupola.
+  const swingWave = Math.sin(elapsed * 2.1) * 18;
+  drawIllustrationPlatform(ctx, 206, 420 + swingWave, '48 BPM');
+  drawIllustrationPlatform(ctx, 1074, 420 - swingWave, 'SYNC');
+
+  ctx.restore();
+}
+
+function drawIllustrationNode(ctx, x, y, symbol, fill, core, stroke) {
+  ctx.save();
+  const halo = ctx.createRadialGradient(x, y, 4, x, y, 28);
+  halo.addColorStop(0, symbol === '+' ? 'rgba(244, 198, 86, 0.45)' : 'rgba(66, 134, 196, 0.45)');
+  halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(x, y, 28, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, y, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = core;
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(x - 6, y);
+  ctx.lineTo(x + 6, y);
+  if (symbol === '+') {
+    ctx.moveTo(x, y - 6);
+    ctx.lineTo(x, y + 6);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawIllustrationPlatform(ctx, cx, cy, caption) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(184, 146, 86, 0.7)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(cx - 26, 316);
+  ctx.lineTo(cx - 26, cy - 8);
+  ctx.moveTo(cx + 26, 316);
+  ctx.lineTo(cx + 26, cy - 8);
+  ctx.stroke();
+
+  ctx.fillStyle = '#734826';
+  ctx.strokeStyle = '#26170c';
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(cx - 38, cy - 8, 76, 15);
+  ctx.strokeRect(cx - 38, cy - 8, 76, 15);
+
+  ctx.fillStyle = 'rgba(24, 30, 39, 0.85)';
+  ctx.fillRect(cx - 30, cy + 16, 60, 18);
+  ctx.strokeStyle = PALETTE.goldLeaf;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(cx - 30, cy + 16, 60, 18);
+
+  ctx.fillStyle = PALETTE.goldBright;
+  ctx.font = '700 9.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(caption, cx, cy + 25.5);
+  ctx.restore();
+}
+
+/**
+ * Draws a symmetric 5-point vector star centered at (cx, cy).
+ */
+export function drawStarGlyph(ctx, cx, cy, outerR = 10, filled = true) {
+  const innerR = outerR * 0.44;
+  ctx.save();
+  ctx.beginPath();
+  for (let i = 0; i < 10; i += 1) {
+    const angle = -Math.PI * 0.5 + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? outerR : innerR;
+    const px = cx + Math.cos(angle) * r;
+    const py = cy + Math.sin(angle) * r;
+    if (i === 0) {
+      ctx.moveTo(px, py);
+    } else {
+      ctx.lineTo(px, py);
+    }
+  }
+  ctx.closePath();
+
+  if (filled) {
+    ctx.fillStyle = '#f1c75b';
+    ctx.fill();
+    ctx.strokeStyle = '#6c4912';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = 'rgba(42, 31, 21, 0.14)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(42, 31, 21, 0.34)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawPadlockGlyph(ctx, cx, cy, scale = 1) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  ctx.strokeStyle = 'rgba(58, 43, 29, 0.68)';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(0, -3, 4.5, Math.PI, 0);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(58, 43, 29, 0.72)';
+  ctx.fillRect(-6, -2, 12, 10);
+  ctx.fillStyle = PALETTE.parchmentMid;
+  ctx.beginPath();
+  ctx.arc(0, 3, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+export const DOME_MAP_LAYOUT = Object.freeze([
+  { index: 0, cx: 245, cy: 500, w: 206, h: 90 },
+  { index: 1, cx: 640, cy: 500, w: 206, h: 90 },
+  { index: 2, cx: 1035, cy: 500, w: 206, h: 90 },
+  { index: 3, cx: 345, cy: 368, w: 206, h: 90 },
+  { index: 4, cx: 640, cy: 368, w: 206, h: 90 },
+  { index: 5, cx: 935, cy: 368, w: 206, h: 90 },
+  { index: 6, cx: 640, cy: 224, w: 244, h: 98 },
+]);
+
+/**
+ * Renders the 7-level Renaissance Dome Elevation Selector with unlock status, stars, and best times.
+ */
+export function renderLevelSelectScreen(
+  ctx,
+  {
+    elapsed = 0,
+    dpr = 1,
+    levels = [],
+    progression = null,
+    summary = null,
+    focusedIndex = 0,
+    buttons = [],
+    hoveredButtonId = null,
+    backgroundRenderer = null,
+  }
+) {
+  drawAtelierBackdrop(ctx, elapsed, { dpr, washAlpha: 0.14, backgroundRenderer });
+
+  const cx = LOGICAL_WIDTH * 0.5;
+
+  // Dome map header plaque.
+  drawChamferPlaque(ctx, { cx, cy: 84, width: 620, height: 74, cut: 14 });
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = PALETTE.inkDark;
+  ctx.font = '600 28px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
+  ctx.fillText('GRAND CUPOLA DOME MAP', cx, 72);
+
+  const totalStars = summary?.totalStars ?? 0;
+  const maxStars = summary?.maxStars ?? 21;
+  const completed = summary?.completedCount ?? 0;
+  ctx.fillStyle = '#7d5717';
+  ctx.font = '700 11.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText(
+    `${totalStars} / ${maxStars} STARS   ·   ${completed} / ${levels.length || 7} VAULTS PRESERVED`,
+    cx,
+    102
+  );
+  ctx.restore();
+
+  // Architectural cupola silhouette arch & sequential progression ribs behind the 7 medallions.
+  ctx.save();
+  ctx.strokeStyle = 'rgba(130, 96, 40, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(205, 520);
+  ctx.quadraticCurveTo(320, 224, 640, 200);
+  ctx.quadraticCurveTo(960, 224, 1075, 520);
+  ctx.stroke();
+
+  const ribConnections = [
+    [0, 1],
+    [1, 2],
+    [0, 3],
+    [1, 4],
+    [2, 5],
+    [3, 4],
+    [4, 5],
+    [3, 6],
+    [4, 6],
+    [5, 6],
+  ];
+  for (const [aIdx, bIdx] of ribConnections) {
+    const a = DOME_MAP_LAYOUT[aIdx];
+    const b = DOME_MAP_LAYOUT[bIdx];
+    const bothUnlocked =
+      progression && progression.isLevelUnlocked(aIdx) && progression.isLevelUnlocked(bIdx);
+    ctx.strokeStyle = bothUnlocked ? 'rgba(201, 152, 63, 0.65)' : 'rgba(58, 43, 29, 0.24)';
+    ctx.lineWidth = bothUnlocked ? 3.2 : 2;
+    ctx.beginPath();
+    ctx.moveTo(a.cx, a.cy);
+    ctx.lineTo(b.cx, b.cy);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Render the 7 interactive Dome Vault medallions.
+  for (let i = 0; i < DOME_MAP_LAYOUT.length; i += 1) {
+    const slot = DOME_MAP_LAYOUT[i];
+    const levelCfg = levels[i];
+    if (!levelCfg) continue;
+
+    const btnId = `select-level-${i + 1}`;
+    const isUnlocked = progression ? progression.isLevelUnlocked(i) : true;
+    const record = progression
+      ? progression.getLevelRecord(levelCfg.id)
+      : { completed: false, bestTime: null, stars: 0 };
+    const isHovered = hoveredButtonId === btnId;
+    const isFocused = focusedIndex === i;
+
+    const fill = !isUnlocked
+      ? 'rgba(204, 190, 164, 0.88)'
+      : record.completed
+        ? isHovered
+          ? 'rgba(250, 240, 218, 0.99)'
+          : 'rgba(244, 232, 206, 0.96)'
+        : isHovered
+          ? 'rgba(249, 237, 212, 0.98)'
+          : 'rgba(238, 224, 195, 0.95)';
+    const borderColor = !isUnlocked
+      ? 'rgba(62, 54, 46, 0.55)'
+      : isHovered || isFocused
+        ? PALETTE.goldLeaf
+        : PALETTE.slateAccent;
+    const accentColor = !isUnlocked
+      ? 'rgba(92, 82, 70, 0.35)'
+      : record.completed
+        ? '#459664'
+        : PALETTE.goldLeaf;
+
+    drawChamferPlaque(ctx, {
+      cx: slot.cx,
+      cy: slot.cy,
+      width: slot.w,
+      height: slot.h,
+      cut: i === 6 ? 15 : 12,
+      fill,
+      borderColor,
+      accentColor,
+    });
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // Title & Roman numeral.
+    ctx.fillStyle = isUnlocked ? PALETTE.inkDark : 'rgba(58, 43, 29, 0.55)';
+    ctx.font =
+      i === 6
+        ? '700 13.5px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif'
+        : '700 12.5px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
+    ctx.fillText(`${levelCfg.roman || i + 1} · ${levelCfg.name}`, slot.cx, slot.cy - slot.h * 0.27);
+
+    // Middle row: 3 vector stars or lock emblem.
+    if (isUnlocked) {
+      const starSpacing = 22;
+      for (let s = 0; s < 3; s += 1) {
+        drawStarGlyph(
+          ctx,
+          slot.cx + (s - 1) * starSpacing,
+          slot.cy + 1,
+          8.5,
+          s < record.stars
+        );
+      }
+    } else {
+      drawPadlockGlyph(ctx, slot.cx, slot.cy + 1, 1);
+    }
+
+    // Footer status strip inside card.
+    const footerY = slot.cy + slot.h * 0.29;
+    if (!isUnlocked) {
+      ctx.fillStyle = 'rgba(58, 43, 29, 0.56)';
+      ctx.font = '700 9.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+      ctx.fillText('LOCKED · COMPLETE PRIOR', slot.cx, footerY);
+    } else if (record.completed && record.bestTime !== null) {
+      ctx.fillStyle = '#265c3b';
+      ctx.font = '700 10.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+      ctx.fillText(`BEST ${formatElapsedClock(record.bestTime)}  ·  ${levelCfg.baseBpm} BPM`, slot.cx, footerY);
+    } else {
+      ctx.fillStyle = '#8b5c1a';
+      ctx.font = '700 10px "Segoe UI", system-ui, -apple-system, sans-serif';
+      ctx.fillText(
+        `READY  ·  ${levelCfg.baseBpm} BPM  ·  ${levelCfg.platforms?.length || 1} PLAT`,
+        slot.cx,
+        footerY
+      );
+    }
+    ctx.restore();
+  }
+
+  for (const button of buttons) {
+    if (button.visible !== false) {
+      drawCanvasButton(ctx, button, button.id === hoveredButtonId);
+    }
+  }
+
+  drawFooterPlate(ctx, 'CLICK VAULT OR PRESS 1-7 TO ENTER   ·   ARROWS + ENTER   ·   ESC: TITLE');
 }
 
 export function renderLevelIntroScreen(
@@ -492,12 +897,15 @@ export function renderPauseOverlay(ctx, { playTime, buttons, hoveredButtonId }) 
   }
 }
 
-export function renderLevelClearOverlay(ctx, { levelTitle, playTime, buttons, hoveredButtonId }) {
+export function renderLevelClearOverlay(
+  ctx,
+  { levelTitle, playTime, clearResult = null, buttons, hoveredButtonId }
+) {
   drawScrimOverlay(ctx, 'rgba(26, 22, 14, 0.56)');
 
   const cx = LOGICAL_WIDTH * 0.5;
-  const cy = 355;
-  drawChamferPlaque(ctx, { cx, cy, width: 500, height: 308, cut: 18 });
+  const cy = 352;
+  drawChamferPlaque(ctx, { cx, cy, width: 520, height: 356, cut: 18 });
 
   ctx.save();
   ctx.textAlign = 'center';
@@ -505,17 +913,30 @@ export function renderLevelClearOverlay(ctx, { levelTitle, playTime, buttons, ho
 
   ctx.fillStyle = PALETTE.goldLeaf;
   ctx.font = '700 13px "Segoe UI", system-ui, -apple-system, sans-serif';
-  ctx.fillText('CADENCE SYNCHRONIZED', cx, cy - 104);
+  ctx.fillText('CADENCE SYNCHRONIZED', cx, cy - 130);
 
   ctx.fillStyle = PALETTE.inkDark;
   ctx.font = '600 34px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-  ctx.fillText('FRESCO PRESERVED', cx, cy - 64);
+  ctx.fillText('FRESCO PRESERVED', cx, cy - 90);
 
-  drawOrnamentalDivider(ctx, cx, cy - 34, 150);
+  drawOrnamentalDivider(ctx, cx, cy - 60, 160);
+
+  // Star rating showcase.
+  const earnedStars = clearResult?.earnedStars ?? 3;
+  for (let s = 0; s < 3; s += 1) {
+    drawStarGlyph(ctx, cx + (s - 1) * 34, cy - 28, 13.5, s < earnedStars);
+  }
 
   ctx.fillStyle = PALETTE.inkMuted;
-  ctx.font = '500 16px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-  ctx.fillText(`${levelTitle}  ·  ${formatElapsedClock(playTime)}`, cx, cy + 2);
+  ctx.font = '500 15.5px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
+  ctx.fillText(`${levelTitle}  ·  ${formatElapsedClock(playTime)}`, cx, cy + 8);
+
+  if (clearResult && clearResult.bestTime !== null) {
+    const recordTag = clearResult.isNewBestTime ? '  ·  NEW RECORD!' : '';
+    ctx.fillStyle = clearResult.isNewBestTime ? '#265c3b' : 'rgba(44, 32, 21, 0.68)';
+    ctx.font = '700 11px "Segoe UI", system-ui, -apple-system, sans-serif';
+    ctx.fillText(`BEST ${formatElapsedClock(clearResult.bestTime)}${recordTag}`, cx, cy + 30);
+  }
   ctx.restore();
 
   for (const button of buttons) {

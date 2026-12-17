@@ -897,46 +897,178 @@ export function renderPauseOverlay(ctx, { playTime, buttons, hoveredButtonId }) 
   }
 }
 
+function wrapCanvasLines(ctx, text, maxWidth) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const lines = [];
+  let current = words[0];
+  for (let i = 1; i < words.length; i += 1) {
+    const candidate = `${current} ${words[i]}`;
+    const width = ctx.measureText ? ctx.measureText(candidate).width : candidate.length * 7;
+    if (width <= maxWidth) {
+      current = candidate;
+    } else {
+      lines.push(current);
+      current = words[i];
+    }
+  }
+  lines.push(current);
+  return lines;
+}
+
+function drawDiagnosticEmblem(ctx, cx, cy, kind) {
+  ctx.save();
+  ctx.fillStyle = kind === 'shortCircuit' ? 'rgba(232, 182, 76, 0.16)' : 'rgba(166, 72, 50, 0.22)';
+  ctx.strokeStyle = kind === 'shortCircuit' ? PALETTE.goldBright : '#e57b63';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  if (kind === 'shortCircuit') {
+    // Stylized spark bolt.
+    ctx.fillStyle = '#ffe58f';
+    ctx.beginPath();
+    ctx.moveTo(cx + 3, cy - 13);
+    ctx.lineTo(cx - 7, cy + 1);
+    ctx.lineTo(cx + 1, cy + 1);
+    ctx.lineTo(cx - 3, cy + 13);
+    ctx.lineTo(cx + 8, cy - 2);
+    ctx.lineTo(cx, cy - 2);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // Stylized cracked lime stone hexagon/diamond.
+    ctx.fillStyle = '#d4c3a3';
+    ctx.strokeStyle = '#5a432b';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - 13);
+    ctx.lineTo(cx + 12, cy - 3);
+    ctx.lineTo(cx + 8, cy + 11);
+    ctx.lineTo(cx - 8, cy + 11);
+    ctx.lineTo(cx - 12, cy - 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#732919';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(cx - 3, cy - 9);
+    ctx.lineTo(cx + 2, cy - 1);
+    ctx.lineTo(cx - 2, cy + 4);
+    ctx.lineTo(cx + 4, cy + 10);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function renderLevelClearOverlay(
   ctx,
-  { levelTitle, playTime, clearResult = null, buttons, hoveredButtonId }
+  {
+    levelTitle = '',
+    playTime = 0,
+    clearResult = null,
+    buttons = [],
+    hoveredButtonId = null,
+  }
 ) {
-  drawScrimOverlay(ctx, 'rgba(26, 22, 14, 0.56)');
+  drawScrimOverlay(ctx, 'rgba(26, 22, 14, 0.58)');
 
   const cx = LOGICAL_WIDTH * 0.5;
   const cy = 352;
-  drawChamferPlaque(ctx, { cx, cy, width: 520, height: 356, cut: 18 });
+  drawChamferPlaque(ctx, { cx, cy, width: 560, height: 404, cut: 18 });
 
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
   ctx.fillStyle = PALETTE.goldLeaf;
-  ctx.font = '700 13px "Segoe UI", system-ui, -apple-system, sans-serif';
-  ctx.fillText('CADENCE SYNCHRONIZED', cx, cy - 130);
+  ctx.font = '700 12.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText('CADENCE SYNCHRONIZED  ·  STAGE DIAGNOSTIC', cx, cy - 164);
 
   ctx.fillStyle = PALETTE.inkDark;
   ctx.font = '600 34px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-  ctx.fillText('FRESCO PRESERVED', cx, cy - 90);
+  ctx.fillText('FRESCO PRESERVED', cx, cy - 128);
 
-  drawOrnamentalDivider(ctx, cx, cy - 60, 160);
+  drawOrnamentalDivider(ctx, cx, cy - 98, 175);
 
-  // Star rating showcase.
   const earnedStars = clearResult?.earnedStars ?? 3;
   for (let s = 0; s < 3; s += 1) {
-    drawStarGlyph(ctx, cx + (s - 1) * 34, cy - 28, 13.5, s < earnedStars);
+    drawStarGlyph(ctx, cx + (s - 1) * 36, cy - 68, 14, s < earnedStars);
   }
 
+  // Engraved slate diagnostic telemetry strip.
+  const panelW = 496;
+  const panelH = 62;
+  const panelCy = cy - 14;
+  ctx.fillStyle = PALETTE.slateDeep;
+  traceChamferRect(ctx, cx, panelCy, panelW, panelH, 10);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.goldLeaf;
+  ctx.lineWidth = 1.25;
+  traceChamferRect(ctx, cx, panelCy, panelW, panelH, 10);
+  ctx.stroke();
+
+  for (const divX of [cx - 82, cx + 82]) {
+    ctx.strokeStyle = 'rgba(201, 152, 63, 0.32)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(divX, panelCy - 20);
+    ctx.lineTo(divX, panelCy + 20);
+    ctx.stroke();
+  }
+
+  const moisturePct = clearResult?.moisturePreservedPct ?? 100;
+  const bestTimeVal = clearResult?.bestTime ?? playTime;
+  const finalBpm = clearResult?.finalBpm ?? 80;
+  const timeTag = clearResult?.isNewBestTime ? 'NEW RECORD!' : 'CLEAR TIME';
+
+  const cols = [
+    {
+      x: cx - 164,
+      label: timeTag,
+      labelColor: clearResult?.isNewBestTime ? '#79db98' : '#b7a88b',
+      value: formatElapsedClock(playTime),
+      valueColor: '#f5ead4',
+    },
+    {
+      x: cx,
+      label: 'LIME MOISTURE',
+      labelColor: '#b7a88b',
+      value: `${moisturePct}% SAFE`,
+      valueColor: moisturePct >= 40 ? '#79db98' : '#f0cb72',
+    },
+    {
+      x: cx + 164,
+      label: `BEST  (${finalBpm} BPM)`,
+      labelColor: '#b7a88b',
+      value: formatElapsedClock(bestTimeVal),
+      valueColor: '#f0cb72',
+    },
+  ];
+  for (const col of cols) {
+    ctx.fillStyle = col.labelColor;
+    ctx.font = '700 9.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+    ctx.fillText(col.label, col.x, panelCy - 14);
+    ctx.fillStyle = col.valueColor;
+    ctx.font = '700 16px "Segoe UI", system-ui, -apple-system, sans-serif';
+    ctx.fillText(col.value, col.x, panelCy + 10);
+  }
+
+  // Current vault + next destination summary line.
+  const nextCaption = clearResult?.nextLevelTitle
+    ? `${levelTitle}  ·  NEXT: ${clearResult.nextLevelTitle}`
+    : `${levelTitle}  ·  GRAND CUPOLA MASTERED`;
   ctx.fillStyle = PALETTE.inkMuted;
-  ctx.font = '500 15.5px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-  ctx.fillText(`${levelTitle}  ·  ${formatElapsedClock(playTime)}`, cx, cy + 8);
+  ctx.font = '600 13px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
+  ctx.fillText(nextCaption, cx, cy + 36);
 
-  if (clearResult && clearResult.bestTime !== null) {
-    const recordTag = clearResult.isNewBestTime ? '  ·  NEW RECORD!' : '';
-    ctx.fillStyle = clearResult.isNewBestTime ? '#265c3b' : 'rgba(44, 32, 21, 0.68)';
-    ctx.font = '700 11px "Segoe UI", system-ui, -apple-system, sans-serif';
-    ctx.fillText(`BEST ${formatElapsedClock(clearResult.bestTime)}${recordTag}`, cx, cy + 30);
-  }
+  ctx.fillStyle = 'rgba(44, 32, 21, 0.66)';
+  ctx.font = '600 10.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText('ENTER: CONTINUE   ·   R: REPLAY VAULT   ·   M: MUTE', cx, cy + 172);
   ctx.restore();
 
   for (const button of buttons) {
@@ -944,41 +1076,115 @@ export function renderLevelClearOverlay(
   }
 }
 
-export function renderGameOverOverlay(ctx, { reason, playTime, buttons, hoveredButtonId }) {
-  drawScrimOverlay(ctx, 'rgba(28, 16, 15, 0.68)');
+export function renderGameOverOverlay(
+  ctx,
+  {
+    reason = '',
+    diagnostics = null,
+    playTime = 0,
+    buttons = [],
+    hoveredButtonId = null,
+  }
+) {
+  drawScrimOverlay(ctx, 'rgba(28, 16, 15, 0.72)');
 
   const cx = LOGICAL_WIDTH * 0.5;
-  const cy = 355;
+  const cy = 352;
   drawChamferPlaque(ctx, {
     cx,
     cy,
-    width: 520,
-    height: 324,
+    width: 620,
+    height: 416,
     cut: 18,
     accentColor: PALETTE.terracotta,
   });
+
+  const diagType =
+    diagnostics?.type ||
+    (/short-circuit|charge|collid/i.test(reason) ? 'shortCircuit' : 'plasterOverwhelm');
+  const diagHeadline =
+    diagnostics?.headline ||
+    (diagType === 'shortCircuit' ? 'SHORT-CIRCUIT DISCHARGE' : 'LIME PLASTER OVERWHELM');
+  const diagCause =
+    diagnostics?.cause || reason || 'The lime plaster hardened before cadence stabilized.';
+  const diagDetail =
+    diagnostics?.detail ||
+    (diagType === 'shortCircuit'
+      ? 'Two identical polarity mosaic tiles occupied or touched the same brass rail.'
+      : 'An untended rail groove dried to 100% stone crust saturation.');
+  const diagAdvice =
+    diagnostics?.advice ||
+    (diagType === 'shortCircuit'
+      ? 'Tip: Park same-charge tiles on separate bridges or bays before crossing.'
+      : 'Tip: Sweep nearby tiles across drying grooves before moisture hits critical levels.');
+  const syncPct = diagnostics?.syncPct ?? 0;
+  const peakPlasterPct = diagnostics?.peakPlasterPct ?? 0;
 
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
   ctx.fillStyle = PALETTE.terracotta;
-  ctx.font = '700 13px "Segoe UI", system-ui, -apple-system, sans-serif';
-  ctx.fillText('WORKSHOP FAILURE', cx, cy - 110);
+  ctx.font = '700 12.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText(`WORKSHOP FAILURE  ·  ${diagHeadline}`, cx, cy - 170);
 
   ctx.fillStyle = PALETTE.inkDark;
   ctx.font = '600 34px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-  ctx.fillText('FRESCO SHATTERED', cx, cy - 70);
+  ctx.fillText('FRESCO SHATTERED', cx, cy - 134);
 
-  drawOrnamentalDivider(ctx, cx, cy - 40, 150);
+  drawOrnamentalDivider(ctx, cx, cy - 104, 195);
 
-  ctx.fillStyle = PALETTE.inkMuted;
-  ctx.font = '500 15px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-  ctx.fillText(reason || 'The lime plaster hardened before cadence stabilized.', cx, cy - 8);
+  // Dark slate diagnostic cause panel.
+  const boxW = 556;
+  const boxH = 88;
+  const boxCy = cy - 42;
+  ctx.fillStyle = PALETTE.slateDeep;
+  traceChamferRect(ctx, cx, boxCy, boxW, boxH, 10);
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.terracotta;
+  ctx.lineWidth = 1.5;
+  traceChamferRect(ctx, cx, boxCy, boxW, boxH, 10);
+  ctx.stroke();
 
-  ctx.fillStyle = 'rgba(44, 32, 21, 0.6)';
-  ctx.font = '600 13px "Segoe UI", system-ui, -apple-system, sans-serif';
-  ctx.fillText(`ELAPSED  ${formatElapsedClock(playTime)}`, cx, cy + 24);
+  drawDiagnosticEmblem(ctx, cx - 236, boxCy, diagType);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#ffcfb8';
+  ctx.font = '700 15.5px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
+  ctx.fillText(diagCause, cx - 196, boxCy - 18);
+
+  ctx.fillStyle = '#ded1b8';
+  ctx.font = '500 12px "Segoe UI", system-ui, -apple-system, sans-serif';
+  const wrappedDetail = wrapCanvasLines(ctx, diagDetail, 452).slice(0, 2);
+  wrappedDetail.forEach((line, idx) => {
+    ctx.fillText(line, cx - 196, boxCy + 6 + idx * 17);
+  });
+
+  // Coaching advice line.
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#733424';
+  ctx.font = '600 12px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText(diagAdvice, cx, cy + 16);
+
+  // Compact 3-column failure telemetry strip.
+  const statCy = cy + 48;
+  ctx.fillStyle = 'rgba(37, 45, 57, 0.1)';
+  traceChamferRect(ctx, cx, statCy, boxW, 38, 7);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(58, 43, 29, 0.22)';
+  ctx.lineWidth = 1;
+  traceChamferRect(ctx, cx, statCy, boxW, 38, 7);
+  ctx.stroke();
+
+  ctx.fillStyle = PALETTE.inkDark;
+  ctx.font = '700 11px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText(`FAILED AT ${formatElapsedClock(playTime)}`, cx - 175, statCy + 0.5);
+  ctx.fillText(`SYNC REACHED ${syncPct}%`, cx, statCy + 0.5);
+  ctx.fillText(`PEAK STONE ${peakPlasterPct}%`, cx + 175, statCy + 0.5);
+
+  ctx.fillStyle = 'rgba(44, 32, 21, 0.68)';
+  ctx.font = '600 10.5px "Segoe UI", system-ui, -apple-system, sans-serif';
+  ctx.fillText('PRESS R OR ENTER TO RETRY INSTANTLY   ·   ESC: DOME MAP', cx, cy + 186);
   ctx.restore();
 
   for (const button of buttons) {

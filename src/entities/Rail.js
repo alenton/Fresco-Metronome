@@ -10,6 +10,106 @@ export const SWITCH_AXIS = Object.freeze({
   VERTICAL: 'vertical',
 });
 
+const DIRECTION_MODIFIERS = new Set([
+  'upper',
+  'lower',
+  'top',
+  'bot',
+  'bottom',
+  'mid',
+  'middle',
+  'center',
+  'west',
+  'east',
+  'north',
+  'south',
+  'left',
+  'right',
+  'outer',
+  'inner',
+  'slow',
+  'fast',
+  'freq',
+  'phase',
+]);
+
+const RAIL_WORD_MAP = Object.freeze({
+  top: 'Top',
+  bot: 'Bottom',
+  bottom: 'Bottom',
+  freq: 'Frequency',
+  mid: 'Center',
+  col: 'Column',
+  spur: 'Spur',
+  pier: 'Pier',
+  crown: 'Cupola Crown',
+  base: 'Base Chord',
+  meridian: 'Central Meridian',
+  plat: 'Platform',
+  scaffold: 'Scaffold',
+  bridge: 'Bridge',
+  rib: 'Rib',
+  bay: 'Buffer Bay',
+  span: 'Span',
+  rail: 'Rail',
+  bar: 'Transfer Bar',
+});
+
+/**
+ * Formats a rail id or segment into a human-readable Renaissance workshop rail label.
+ * @param {string | { id?: string, label?: string }} railOrId
+ * @returns {string}
+ */
+export function formatRailLabel(railOrId) {
+  if (!railOrId) {
+    return 'Scaffold Rail';
+  }
+  if (typeof railOrId === 'object') {
+    if (railOrId.label) {
+      return String(railOrId.label);
+    }
+    railOrId = railOrId.id || '';
+  }
+
+  const cleaned = String(railOrId).replace(/^l\d+-/i, '').trim();
+  if (!cleaned) {
+    return 'Scaffold Rail';
+  }
+
+  const tokens = cleaned.split(/[-_\s]+/).filter(Boolean);
+  if (tokens.length === 0) {
+    return 'Scaffold Rail';
+  }
+
+  // Reorder "rail-upper" / "bridge-mid" / "spur-center" so positional modifiers lead naturally.
+  if (
+    tokens.length === 2 &&
+    (tokens[0].toLowerCase() === 'rail' ||
+      tokens[0].toLowerCase() === 'bridge' ||
+      tokens[0].toLowerCase() === 'spur' ||
+      tokens[0].toLowerCase() === 'bay' ||
+      tokens[0].toLowerCase() === 'col' ||
+      tokens[0].toLowerCase() === 'pier' ||
+      tokens[0].toLowerCase() === 'rib') &&
+    DIRECTION_MODIFIERS.has(tokens[1].toLowerCase())
+  ) {
+    tokens.reverse();
+  }
+
+  const formatted = tokens.map((raw) => {
+    const lower = raw.toLowerCase();
+    if (RAIL_WORD_MAP[lower]) {
+      return RAIL_WORD_MAP[lower];
+    }
+    if (lower === 'r') {
+      return 'Rail';
+    }
+    return lower.charAt(0).toUpperCase() + lower.slice(1);
+  });
+
+  return formatted.join(' ');
+}
+
 const DEFAULT_RAIL_WIDTH = 26;
 const DEFAULT_GROOVE_WIDTH = 12;
 const DEFAULT_JUNCTION_RADIUS = 20;
@@ -98,6 +198,7 @@ export class RailSegment {
     }
 
     this.id = String(spec.id);
+    this.label = spec.label ? String(spec.label) : formatRailLabel(this.id);
     this.type = inferOrientation(spec);
     this.railWidth = spec.railWidth ?? DEFAULT_RAIL_WIDTH;
     this.grooveWidth = spec.grooveWidth ?? DEFAULT_GROOVE_WIDTH;

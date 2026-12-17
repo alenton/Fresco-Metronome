@@ -25,6 +25,7 @@ import { ProgressionStore } from './systems/ProgressionStore.js';
 import { TutorialGuide } from './ui/tutorialRenderer.js';
 
 const LEVEL_INTRO_DURATION = 1.8;
+const LEVEL_RETRY_INTRO_DURATION = 0.55;
 
 function isPointInsideButton(point, button) {
   return (
@@ -66,11 +67,13 @@ class FrescoMetronomeApp {
       syncHoldTime: 0,
       playTime: 0,
       failureReason: '',
+      failureDiagnostics: null,
       lastClearResult: null,
     };
 
     this.progression = new ProgressionStore({ totalLevels: CAMPAIGN_LEVELS.length });
     this._selectedMapIndex = this.progression.data.lastPlayedIndex;
+    this._introDuration = LEVEL_INTRO_DURATION;
     this._uiElapsed = 0;
     this._hoveredButtonId = null;
     this._pointer = { x: 0, y: 0, inside: false };
@@ -99,6 +102,7 @@ class FrescoMetronomeApp {
         if (this.stateMachine.state === GAME_STATES.PLAYING) {
           this.transitionTo(GAME_STATES.GAME_OVER, {
             reason: violation?.reason || 'Short-circuit! Identical charges touched the same rail.',
+            diagnostics: violation || null,
           });
         }
       },
@@ -112,6 +116,7 @@ class FrescoMetronomeApp {
             reason:
               event?.reason ||
               'Lime plaster hardened to 100% stone and overwhelmed the scaffold!',
+            diagnostics: event || null,
           });
         }
       },
@@ -261,6 +266,7 @@ class FrescoMetronomeApp {
     this.session.syncHoldTime = 0;
     this.session.playTime = 0;
     this.session.failureReason = '';
+    this.session.failureDiagnostics = null;
     this.session.lastClearResult = null;
 
     this.metronome.configure(bundle.metronomeConfig);
@@ -296,12 +302,23 @@ class FrescoMetronomeApp {
     }
   }
 
+  /**
+   * Immediately restarts the current level into a crisp reset intro.
+   */
+  restartCurrentLevel() {
+    return this.transitionTo(GAME_STATES.LEVEL_INTRO, {
+      levelIndex: this.session.levelIndex,
+      isRetry: true,
+    });
+  }
+
   _buildStateHandlers() {
     return {
       [GAME_STATES.TITLE]: {
         onEnter: () => {
           this.session.playTime = 0;
           this.session.failureReason = '';
+          this.session.failureDiagnostics = null;
         },
         onRender: (ctx) => {
           renderTitleScreen(ctx, {
@@ -335,6 +352,8 @@ class FrescoMetronomeApp {
       },
       [GAME_STATES.LEVEL_INTRO]: {
         onEnter: ({ payload }) => {
+          this._introDuration =
+            payload && payload.isRetry ? LEVEL_RETRY_INTRO_DURATION : LEVEL_INTRO_DURATION;
           const requestedIndex =
             payload && typeof payload.levelIndex === 'number'
               ? payload.levelIndex
@@ -346,6 +365,8 @@ class FrescoMetronomeApp {
             this.session.playTime = 0;
             this.session.syncHoldTime = 0;
             this.session.failureReason = '';
+            this.session.failureDiagnostics = null;
+            this.session.lastClearResult = null;
             if (this.metronome) {
               this.metronome.reset();
             }
@@ -389,7 +410,7 @@ class FrescoMetronomeApp {
           }
         },
         onUpdate: (_dt, { stateElapsed }) => {
-          if (stateElapsed >= LEVEL_INTRO_DURATION) {
+          if (stateElapsed >= this._introDuration) {
             this.transitionTo(GAME_STATES.PLAYING);
           }
         },
@@ -399,7 +420,7 @@ class FrescoMetronomeApp {
             dpr: this.viewport.dpr,
             levelTitle: this.session.levelTitle,
             levelSubtitle: this.session.levelSubtitle,
-            progress: stateElapsed / LEVEL_INTRO_DURATION,
+            progress: this._introDuration > 0 ? stateElapsed / this._introDuration : 1,
             buttons: this._getButtonsForState(GAME_STATES.LEVEL_INTRO),
             hoveredButtonId: this._hoveredButtonId,
             backgroundRenderer: this.backgroundRenderer,
@@ -507,13 +528,24 @@ class FrescoMetronomeApp {
       [GAME_STATES.LEVEL_CLEAR]: {
         onEnter: () => {
           const peakPlaster = this.plasterSystem ? this.plasterSystem.getPeakSaturation() : 0;
-          this.session.lastClearResult = this.progression.recordLevelClear({
+          const recordSummary = this.progression.recordLevelClear({
             levelIndex: this.session.levelIndex,
             levelId: this.levelBundle.meta.id,
             levelNumber: this.levelBundle.meta.number,
             playTime: this.session.playTime,
             peakPlaster,
           });
+          const nextIdx = this.session.levelIndex + 1;
+          const nextCfg = nextIdx < CAMPAIGN_LEVELS.length ? CAMPAIGN_LEVELS[nextIdx] : null;
+          this.session.lastClearResult = {
+            ...recordSummary,
+            moisturePreservedPct: Math.round(Math.max(0, 1 - peakPlaster) * 100),
+            finalBpm: this.metronome ? this.metronome.getBpm() : 80,
+            hasNextLevel: Boolean(nextCfg),
+            nextLevelTitle: nextCfg
+              ? `${nextCfg.roman || nextIdx + 1} · ${nextCfg.name}`
+              : null,
+          };
           this.soundscape.playLevelClear();
           for (const p of this.platforms) {
             this.particles.emitGoldLeafBurst(p.x, p.y, 26);
@@ -536,9 +568,38 @@ class FrescoMetronomeApp {
       },
       [GAME_STATES.GAME_OVER]: {
         onEnter: ({ payload }) => {
-          if (payload && payload.reason) {
-            this.session.failureReason = payload.reason;
-          }
+          const reason =
+            (payload && payload.reason) ||
+            this.session.failureReason ||
+            'The lime plaster hardened before cadence stabilized.';
+          this.session.failureReason = reason;
+          const diag = payload && payload.diagnostics ? payload.diagnostics : {};
+          const stageProps = this._buildStageRenderProps(false);
+          const peakPlaster = this.plasterSystem ? this.plasterSystem.getPeakSaturation() : 0;
+          const inferredShort =
+            diag.type === 'shortCircuit' || /short-circuit|charge|collid|touch/i.test(reason);
+
+          this.session.failureDiagnostics = {
+            type: diag.type || (inferredShort ? 'shortCircuit' : 'plasterOverwhelm'),
+            headline:
+              diag.headline ||
+              (inferredShort ? 'SHORT-CIRCUIT DISCHARGE' : 'LIME PLASTER OVERWHELM'),
+            cause: diag.cause || reason,
+            detail:
+              diag.detail ||
+              (inferredShort
+                ? 'Two identically charged mosaic tiles occupied or crossed onto the same rail.'
+                : 'A scaffold rail groove reached 100% stone crust saturation.'),
+            advice:
+              diag.advice ||
+              (inferredShort
+                ? 'Tip: Park one matching polarity tile on an empty bridge or spur before transferring.'
+                : 'Tip: Monitor high saturation alerts in the Plaster Gauge and trowel drying grooves.'),
+            railId: diag.railId || null,
+            railLabel: diag.railLabel || null,
+            syncPct: Math.round((stageProps.stageSyncProgress || 0) * 100),
+            peakPlasterPct: Math.round(peakPlaster * 100),
+          };
         },
         onUpdate: (dt) => {
           this.particles.update(dt);
@@ -547,6 +608,7 @@ class FrescoMetronomeApp {
           renderPlayingStage(ctx, this._buildStageRenderProps(false));
           renderGameOverOverlay(ctx, {
             reason: this.session.failureReason,
+            diagnostics: this.session.failureDiagnostics,
             playTime: this.session.playTime,
             buttons: this._getButtonsForState(GAME_STATES.GAME_OVER),
             hoveredButtonId: this._hoveredButtonId,
@@ -795,7 +857,7 @@ class FrescoMetronomeApp {
             h: 36,
             label: 'RESTART (R)',
             variant: 'secondary',
-            onClick: () => this.transitionTo(GAME_STATES.LEVEL_INTRO),
+            onClick: () => this.restartCurrentLevel(),
           },
           {
             id: 'pause-playing',
@@ -828,7 +890,7 @@ class FrescoMetronomeApp {
             h: 40,
             label: 'RESTART LEVEL',
             variant: 'secondary',
-            onClick: () => this.transitionTo(GAME_STATES.LEVEL_INTRO),
+            onClick: () => this.restartCurrentLevel(),
           },
           {
             id: 'map-from-pause',
@@ -856,9 +918,9 @@ class FrescoMetronomeApp {
         return [
           {
             id: 'next-level',
-            x: cx - 130,
-            y: 406,
-            w: 260,
+            x: cx - 150,
+            y: 408,
+            w: 300,
             h: 42,
             label: hasNextLevel ? 'NEXT LEVEL' : 'REPLAY LEVEL',
             variant: 'primary',
@@ -869,10 +931,20 @@ class FrescoMetronomeApp {
               }),
           },
           {
+            id: 'retry-from-clear',
+            x: cx - 150,
+            y: 460,
+            w: 94,
+            h: 36,
+            label: 'RETRY (R)',
+            variant: 'secondary',
+            onClick: () => this.restartCurrentLevel(),
+          },
+          {
             id: 'map-from-clear',
-            x: cx - 130,
-            y: 458,
-            w: 125,
+            x: cx - 48,
+            y: 460,
+            w: 96,
             h: 36,
             label: 'DOME MAP',
             variant: 'secondary',
@@ -880,11 +952,11 @@ class FrescoMetronomeApp {
           },
           {
             id: 'title-from-clear',
-            x: cx + 5,
-            y: 458,
-            w: 125,
+            x: cx + 56,
+            y: 460,
+            w: 94,
             h: 36,
-            label: 'TITLE SCREEN',
+            label: 'TITLE',
             variant: 'secondary',
             onClick: () => this.transitionTo(GAME_STATES.TITLE),
           },
@@ -894,19 +966,19 @@ class FrescoMetronomeApp {
         return [
           {
             id: 'retry-level',
-            x: cx - 130,
-            y: 412,
-            w: 260,
+            x: cx - 150,
+            y: 434,
+            w: 300,
             h: 42,
-            label: 'RETRY LEVEL',
+            label: 'RETRY LEVEL (R)',
             variant: 'danger',
-            onClick: () => this.transitionTo(GAME_STATES.LEVEL_INTRO),
+            onClick: () => this.restartCurrentLevel(),
           },
           {
             id: 'map-from-gameover',
-            x: cx - 130,
-            y: 464,
-            w: 125,
+            x: cx - 150,
+            y: 486,
+            w: 145,
             h: 36,
             label: 'DOME MAP',
             variant: 'secondary',
@@ -915,8 +987,8 @@ class FrescoMetronomeApp {
           {
             id: 'title-from-gameover',
             x: cx + 5,
-            y: 464,
-            w: 125,
+            y: 486,
+            w: 145,
             h: 36,
             label: 'TITLE SCREEN',
             variant: 'secondary',
@@ -1132,7 +1204,7 @@ class FrescoMetronomeApp {
         this.transitionTo(GAME_STATES.PAUSED);
       } else if (code === 'KeyR') {
         event.preventDefault();
-        this.transitionTo(GAME_STATES.LEVEL_INTRO);
+        this.restartCurrentLevel();
       }
       return;
     }
@@ -1143,7 +1215,7 @@ class FrescoMetronomeApp {
         this.transitionTo(GAME_STATES.PLAYING);
       } else if (code === 'KeyR') {
         event.preventDefault();
-        this.transitionTo(GAME_STATES.LEVEL_INTRO);
+        this.restartCurrentLevel();
       }
       return;
     }
@@ -1156,6 +1228,12 @@ class FrescoMetronomeApp {
           levelIndex: hasNextLevel ? this.session.levelIndex + 1 : this.session.levelIndex,
           reload: true,
         });
+      } else if (code === 'KeyR') {
+        event.preventDefault();
+        this.restartCurrentLevel();
+      } else if (code === 'Escape') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.LEVEL_SELECT);
       }
       return;
     }
@@ -1163,7 +1241,10 @@ class FrescoMetronomeApp {
     if (state === GAME_STATES.GAME_OVER) {
       if (code === 'Enter' || code === 'Space' || code === 'KeyR') {
         event.preventDefault();
-        this.transitionTo(GAME_STATES.LEVEL_INTRO);
+        this.restartCurrentLevel();
+      } else if (code === 'Escape') {
+        event.preventDefault();
+        this.transitionTo(GAME_STATES.LEVEL_SELECT);
       }
     }
   }

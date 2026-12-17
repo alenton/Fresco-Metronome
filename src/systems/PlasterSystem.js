@@ -1,4 +1,4 @@
-import { RAIL_ORIENTATION } from '../entities/Rail.js';
+import { RAIL_ORIENTATION, formatRailLabel } from '../entities/Rail.js';
 
 const DEFAULT_BASE_DRY_RATE = 0.022; // ~45s to reach 100% if unworked
 const WIPE_SWEEP_FACTOR = 2.6; // Sliding across ~38% of a rail resets 100% -> 0%
@@ -322,13 +322,31 @@ export class PlasterSystem {
 
   _triggerOverwhelm(segment, nodes) {
     this._syncNodeLocks(nodes);
+    const railLabel = segment.label || formatRailLabel(segment.id);
+    const lockedCount = Array.isArray(nodes)
+      ? nodes.filter((n) => n && n.railId === segment.id && n.isLocked).length
+      : 0;
+    const cause = `Lime Plaster Hardened on ${railLabel}`;
+    const detail =
+      lockedCount > 0
+        ? `${railLabel} reached 100% stone crust saturation, locking ${lockedCount} tile(s).`
+        : `${railLabel} dried to 100% stone saturation before a slider could smooth it.`;
+    const advice =
+      'Tip: Keep an eye on amber PLASTER alerts in the top gauge and sweep sliders across neglected rails.';
+
     this.overwhelmState = {
+      type: 'plasterOverwhelm',
       railId: segment.id,
+      railLabel,
       x: segment.x,
       y: segment.y,
       elapsed: 0,
       duration: OVERWHELM_DURATION_SEC,
-      reason: 'Lime plaster hardened to 100% stone and overwhelmed the scaffold!',
+      headline: 'LIME PLASTER OVERWHELM',
+      cause,
+      detail,
+      advice,
+      reason: `Lime plaster reached 100% stone crust! ${cause}.`,
     };
   }
 

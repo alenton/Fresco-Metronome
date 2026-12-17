@@ -1,5 +1,5 @@
 import { NODE_CHARGE } from '../entities/Node.js';
-import { RAIL_ORIENTATION } from '../entities/Rail.js';
+import { RAIL_ORIENTATION, formatRailLabel } from '../entities/Rail.js';
 
 const RAIL_TOUCH_EPSILON_PX = 2.5;
 const WARNING_DIRECT_DISTANCE_PX = 165;
@@ -248,7 +248,15 @@ export class ChargeHazardSystem {
     }
 
     if (a.railId === b.railId) {
-      return this._makeViolation(a, b, a.railId, 'occupy', (a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
+      return this._makeViolation(
+        a,
+        b,
+        a.railId,
+        'occupy',
+        (a.x + b.x) * 0.5,
+        (a.y + b.y) * 0.5,
+        railNetwork
+      );
     }
 
     const segA = railNetwork.getSegment(a.railId);
@@ -257,23 +265,23 @@ export class ChargeHazardSystem {
     if (segB && segB.type !== RAIL_ORIENTATION.JUNCTION) {
       const projA = segB.projectPoint(a.x, a.y);
       if (projA.distance <= RAIL_TOUCH_EPSILON_PX) {
-        return this._makeViolation(a, b, segB.id, 'touch', a.x, a.y);
+        return this._makeViolation(a, b, segB.id, 'touch', a.x, a.y, railNetwork);
       }
     }
 
     if (segA && segA.type !== RAIL_ORIENTATION.JUNCTION) {
       const projB = segA.projectPoint(b.x, b.y);
       if (projB.distance <= RAIL_TOUCH_EPSILON_PX) {
-        return this._makeViolation(a, b, segA.id, 'touch', b.x, b.y);
+        return this._makeViolation(a, b, segA.id, 'touch', b.x, b.y, railNetwork);
       }
     }
 
     for (const s of swept) {
       if (s.nodeId === a.id && s.touchedRailId === b.railId) {
-        return this._makeViolation(a, b, b.railId, 'touch', s.x, s.y);
+        return this._makeViolation(a, b, b.railId, 'touch', s.x, s.y, railNetwork);
       }
       if (s.nodeId === b.id && s.touchedRailId === a.railId) {
-        return this._makeViolation(a, b, a.railId, 'touch', s.x, s.y);
+        return this._makeViolation(a, b, a.railId, 'touch', s.x, s.y, railNetwork);
       }
     }
 
@@ -285,28 +293,51 @@ export class ChargeHazardSystem {
         a.railId,
         'contact',
         (a.x + b.x) * 0.5,
-        (a.y + b.y) * 0.5
+        (a.y + b.y) * 0.5,
+        railNetwork
       );
     }
 
     return null;
   }
 
-  _makeViolation(nodeA, nodeB, railId, kind, contactX, contactY) {
+  _makeViolation(nodeA, nodeB, railId, kind, contactX, contactY, railNetwork = null) {
     const label = getChargeLabel(nodeA.charge);
-    const reason =
-      kind === 'contact'
-        ? `Short-circuit! Two ${label} tiles collided.`
-        : `Short-circuit! Two ${label} tiles touched the same rail segment.`;
+    const chargeSymbol = nodeA.charge === NODE_CHARGE.POSITIVE ? '+' : '-';
+    const seg = railNetwork ? railNetwork.getSegment(railId) : null;
+    const railLabel = seg ? seg.label : formatRailLabel(railId);
+    const slotA = nodeA.slotNumber ? `#${nodeA.slotNumber}` : nodeA.id;
+    const slotB = nodeB.slotNumber ? `#${nodeB.slotNumber}` : nodeB.id;
+
+    let cause;
+    if (kind === 'contact') {
+      cause = `Identical ${chargeSymbol} Charges Collided on ${railLabel}`;
+    } else if (kind === 'touch') {
+      cause = `Identical ${chargeSymbol} Charges Touched ${railLabel}`;
+    } else {
+      cause = `Identical ${chargeSymbol} Charges Shared ${railLabel}`;
+    }
+
+    const detail = `Tiles ${slotA} & ${slotB} (${label}) entered the same brass rail track.`;
+    const advice =
+      'Tip: Park one same-polarity tile on an empty bridge or spur before routing the second across.';
+    const reason = `Short-circuit! ${cause} (${slotA} & ${slotB}).`;
 
     return {
+      type: 'shortCircuit',
       nodeA,
       nodeB,
       charge: nodeA.charge,
+      chargeSymbol,
       railId,
+      railLabel,
       kind,
       contactX,
       contactY,
+      headline: 'SHORT-CIRCUIT DISCHARGE',
+      cause,
+      detail,
+      advice,
       reason,
     };
   }

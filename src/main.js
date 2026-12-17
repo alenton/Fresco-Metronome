@@ -16,6 +16,7 @@ import {
 } from './render/stageRenderer.js';
 import { ChargeHazardSystem } from './systems/chargeHazard.js';
 import { Metronome } from './systems/Metronome.js';
+import { PlasterSystem } from './systems/PlasterSystem.js';
 
 const LEVEL_INTRO_DURATION = 1.8;
 
@@ -89,14 +90,33 @@ class FrescoMetronomeApp {
       },
     });
 
+    this.plasterSystem = new PlasterSystem({
+      baseDryRate: 0.02,
+      onOverwhelm: (event) => {
+        if (this.stateMachine.state === GAME_STATES.PLAYING) {
+          this.transitionTo(GAME_STATES.GAME_OVER, {
+            reason:
+              event?.reason ||
+              'Lime plaster hardened to 100% stone and overwhelmed the scaffold!',
+          });
+        }
+      },
+    });
+    this.plasterSystem.reset(this.railNetwork);
+
     this.slideController = new SlideController({
       canvas,
       viewport: this.viewport,
       railNetwork: this.railNetwork,
       nodes: this.nodes,
       isActive: () =>
-        this.stateMachine.state === GAME_STATES.PLAYING && !this.chargeHazard.isDischarging(),
+        this.stateMachine.state === GAME_STATES.PLAYING &&
+        !this.chargeHazard.isDischarging() &&
+        !this.plasterSystem.isOverwhelming(),
+      getRailSpeedMultiplier: (railId, node) =>
+        this.plasterSystem.getSpeedMultiplier(railId, node),
       onNodeMoved: (node, moveInfo) => {
+        this.plasterSystem.onNodeMoved(node, moveInfo, this.railNetwork);
         this.chargeHazard.recordNodeMove(node, moveInfo, this.railNetwork);
         const violation = this.chargeHazard.evaluate(this.railNetwork, this.nodes);
         if (violation) {
@@ -274,6 +294,9 @@ class FrescoMetronomeApp {
           if (this.chargeHazard) {
             this.chargeHazard.reset();
           }
+          if (this.plasterSystem) {
+            this.plasterSystem.reset(this.railNetwork);
+          }
           for (const node of this.nodes) {
             node.resetToHome(this.railNetwork);
           }
@@ -319,6 +342,7 @@ class FrescoMetronomeApp {
           if (from !== GAME_STATES.PAUSED) {
             this.session.playTime = 0;
             this.chargeHazard.reset();
+            this.plasterSystem.reset(this.railNetwork);
             this.chargeHazard.evaluate(this.railNetwork, this.nodes);
           }
         },
@@ -326,7 +350,7 @@ class FrescoMetronomeApp {
           this.slideController.clearInputState();
         },
         onUpdate: (dt) => {
-          if (!this.chargeHazard.isDischarging()) {
+          if (!this.chargeHazard.isDischarging() && !this.plasterSystem.isOverwhelming()) {
             this.session.playTime += dt;
             this.metronome.update(dt);
             this.slideController.update(dt);
@@ -334,6 +358,12 @@ class FrescoMetronomeApp {
               platform.update(dt, this.nodes, this.metronome);
             }
             this._updateNodeResonance();
+            this.plasterSystem.update(dt, this.railNetwork, this.nodes);
+            if (this.plasterSystem.isOverwhelming()) {
+              this.slideController.clearInputState();
+            }
+          } else if (this.plasterSystem.isOverwhelming()) {
+            this.plasterSystem.update(dt, this.railNetwork, this.nodes);
           }
           this.chargeHazard.update(dt, this.railNetwork, this.nodes);
         },
@@ -343,13 +373,13 @@ class FrescoMetronomeApp {
             dpr: this.viewport.dpr,
             levelTitle: this.session.levelTitle,
             playTime: this.session.playTime,
-            fixedHz: Math.round(1 / this.gameLoop.fixedDt),
             buttons: this._getButtonsForState(GAME_STATES.PLAYING),
             hoveredButtonId: this._hoveredButtonId,
             backgroundRenderer: this.backgroundRenderer,
             metronome: this.metronome,
             platforms: this.platforms,
             railNetwork: this.railNetwork,
+            plasterSystem: this.plasterSystem,
             nodes: this.nodes,
             chargeHazard: this.chargeHazard,
           });
@@ -362,13 +392,13 @@ class FrescoMetronomeApp {
             dpr: this.viewport.dpr,
             levelTitle: this.session.levelTitle,
             playTime: this.session.playTime,
-            fixedHz: Math.round(1 / this.gameLoop.fixedDt),
             buttons: [],
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
             metronome: this.metronome,
             platforms: this.platforms,
             railNetwork: this.railNetwork,
+            plasterSystem: this.plasterSystem,
             nodes: this.nodes,
             chargeHazard: this.chargeHazard,
           });
@@ -386,13 +416,13 @@ class FrescoMetronomeApp {
             dpr: this.viewport.dpr,
             levelTitle: this.session.levelTitle,
             playTime: this.session.playTime,
-            fixedHz: Math.round(1 / this.gameLoop.fixedDt),
             buttons: [],
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
             metronome: this.metronome,
             platforms: this.platforms,
             railNetwork: this.railNetwork,
+            plasterSystem: this.plasterSystem,
             nodes: this.nodes,
             chargeHazard: this.chargeHazard,
           });
@@ -416,13 +446,13 @@ class FrescoMetronomeApp {
             dpr: this.viewport.dpr,
             levelTitle: this.session.levelTitle,
             playTime: this.session.playTime,
-            fixedHz: Math.round(1 / this.gameLoop.fixedDt),
             buttons: [],
             hoveredButtonId: null,
             backgroundRenderer: this.backgroundRenderer,
             metronome: this.metronome,
             platforms: this.platforms,
             railNetwork: this.railNetwork,
+            plasterSystem: this.plasterSystem,
             nodes: this.nodes,
             chargeHazard: this.chargeHazard,
           });

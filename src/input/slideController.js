@@ -75,6 +75,7 @@ export class SlideController {
     nodes = [],
     isActive = () => true,
     slideSpeed = DEFAULT_KEYBOARD_SPEED,
+    getRailSpeedMultiplier = null,
     onNodeMoved = null,
     onNodeSelected = null,
   }) {
@@ -84,6 +85,7 @@ export class SlideController {
     this.nodes = nodes;
     this.isActive = isActive;
     this.slideSpeed = slideSpeed;
+    this.getRailSpeedMultiplier = getRailSpeedMultiplier;
     this.onNodeMoved = onNodeMoved;
     this.onNodeSelected = onNodeSelected;
 
@@ -243,10 +245,24 @@ export class SlideController {
     }
 
     const point = this.viewport.screenToLogical(event.clientX, event.clientY);
-    const targetX = point.x + this.dragState.grabDx;
-    const targetY = point.y + this.dragState.grabDy;
+    const desiredX = point.x + this.dragState.grabDx;
+    const desiredY = point.y + this.dragState.grabDy;
+    const node = this.dragState.node;
+    const speedMult = this.getRailSpeedMultiplier
+      ? this.getRailSpeedMultiplier(node.railId, node)
+      : 1;
 
-    this.slideNodeToward(this.dragState.node, targetX, targetY);
+    if (node.isLocked || speedMult <= 0) {
+      this._releaseDrag(pointerId);
+      return false;
+    }
+
+    const targetX =
+      speedMult < 0.999 ? node.x + (desiredX - node.x) * speedMult : desiredX;
+    const targetY =
+      speedMult < 0.999 ? node.y + (desiredY - node.y) * speedMult : desiredY;
+
+    this.slideNodeToward(node, targetX, targetY);
     return true;
   }
 
@@ -347,7 +363,14 @@ export class SlideController {
       return;
     }
 
-    this.slideNodeByDirection(selected, dirX, dirY, this.slideSpeed * dt);
+    const speedMult = this.getRailSpeedMultiplier
+      ? this.getRailSpeedMultiplier(selected.railId, selected)
+      : 1;
+    if (speedMult <= 0) {
+      return;
+    }
+
+    this.slideNodeByDirection(selected, dirX, dirY, this.slideSpeed * dt * speedMult);
   }
 
   /**

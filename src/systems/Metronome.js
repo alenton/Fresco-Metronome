@@ -3,7 +3,7 @@ const MIN_BPM = 30;
 const MAX_BPM = 220;
 const MAX_SWING_RAD = (32 * Math.PI) / 180;
 const DEFAULT_RAMP_SEC = 1.25;
-const SHIFT_WARNING_LEAD_SEC = 2.6;
+const SHIFT_WARNING_LEAD_SEC = 3.0;
 
 function clampBpm(bpm) {
   return Math.min(MAX_BPM, Math.max(MIN_BPM, Number(bpm) || DEFAULT_BPM));
@@ -523,30 +523,45 @@ export class Metronome {
     ctx.font = '700 14px "Segoe UI", system-ui, -apple-system, sans-serif';
     ctx.fillText(`${this.getBpm()} BPM`, cx + 6, plaqueY + plaqueH * 0.5 + 0.5);
 
-    // 5. Upcoming tempo shift telegraph pill beside the BPM plaque when imminent.
+    // 5. Upcoming tempo shift telegraph pill + dial countdown indicator 3s before shift.
     const nextShift = this.getNextShiftInfo();
     if (
       nextShift &&
       nextShift.secondsRemaining <= SHIFT_WARNING_LEAD_SEC &&
       Math.abs(nextShift.targetBpm - this.currentBpm) >= 0.5
     ) {
-      const warnPulse = 0.65 + 0.35 * Math.sin(this.elapsed * 12);
-      const warnText = `NEXT ${Math.round(nextShift.targetBpm)} BPM · ${Math.ceil(
-        nextShift.secondsRemaining
-      )}s`;
-      const warnW = 148;
+      const warnPulse = 0.68 + 0.32 * Math.sin(this.elapsed * 12);
+      const secsLeft = Math.max(1, Math.min(3, Math.ceil(nextShift.secondsRemaining)));
+      const warnText = `NEXT ${Math.round(nextShift.targetBpm)} BPM · ${secsLeft}s`;
+      const warnW = 152;
+      const warnH = plaqueH - 2;
       const warnX = plaqueX + plaqueW + 12;
-      const warnY = plaqueY + 2;
+      const warnY = plaqueY + 1;
+      const countdownRatio = Math.min(
+        1,
+        Math.max(0, 1 - nextShift.secondsRemaining / SHIFT_WARNING_LEAD_SEC)
+      );
 
-      ctx.fillStyle = `rgba(155, 68, 44, ${(0.88 * warnPulse).toFixed(3)})`;
-      ctx.fillRect(warnX, warnY, warnW, plaqueH - 4);
+      // Subtle amber telegraph halo around the pendulum pivot & arc dial.
+      ctx.strokeStyle = `rgba(232, 134, 64, ${(0.48 * warnPulse).toFixed(3)})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(cx, py, 11, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(155, 68, 44, ${(0.9 * warnPulse).toFixed(3)})`;
+      ctx.fillRect(warnX, warnY, warnW, warnH);
       ctx.strokeStyle = '#f2c878';
       ctx.lineWidth = 1.1;
-      ctx.strokeRect(warnX, warnY, warnW, plaqueH - 4);
+      ctx.strokeRect(warnX, warnY, warnW, warnH);
+
+      // Countdown progress bar along bottom edge of telegraph pill.
+      ctx.fillStyle = '#ffd982';
+      ctx.fillRect(warnX + 2, warnY + warnH - 3.5, (warnW - 4) * countdownRatio, 2);
 
       ctx.fillStyle = '#fff3dc';
       ctx.font = '700 11px "Segoe UI", system-ui, -apple-system, sans-serif';
-      ctx.fillText(warnText, warnX + warnW * 0.5, warnY + (plaqueH - 4) * 0.5 + 0.5);
+      ctx.fillText(warnText, warnX + warnW * 0.5, warnY + (warnH - 3) * 0.5 + 0.5);
     }
 
     ctx.restore();

@@ -426,12 +426,151 @@ export const LEVEL_3_SPLIT_LANE_VAULTS = Object.freeze({
 });
 
 /**
+ * Level 4 — Shifting Cadence:
+ * Rhythmic tempo progression (75 -> 110 -> 90 -> 120 BPM) telegraphed 3s ahead,
+ * paired with faster plaster drying along the outer vertical ribs.
+ */
+export const LEVEL_4_SHIFTING_CADENCE = Object.freeze({
+  id: 'level-4',
+  number: 4,
+  roman: 'IV',
+  name: 'Shifting Cadence',
+  subtitle: 'Watch the 3s dial telegraph as tempo surges 75 -> 110 -> 90 -> 120 BPM.',
+  requiredSyncDuration: 4.0,
+  baseBpm: 75,
+  tempoSchedule: [
+    {
+      everySeconds: 10,
+      startAt: 10,
+      sequence: [110, 90, 120, 75],
+      rampDuration: 1.4,
+      label: 'Cadence Shift',
+    },
+  ],
+  plaster: {
+    baseDryRate: 0.016,
+    initialSaturation: 0,
+  },
+  autoJunctions: true,
+  rails: [
+    {
+      id: 'l4-rail-upper',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 370,
+      y1: 300,
+      x2: 910,
+      y2: 300,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l4-rail-lower',
+      type: RAIL_ORIENTATION.HORIZONTAL,
+      x1: 370,
+      y1: 520,
+      x2: 910,
+      y2: 520,
+      plasterRateMultiplier: 1.0,
+    },
+    {
+      id: 'l4-outer-left',
+      type: RAIL_ORIENTATION.VERTICAL,
+      x1: 370,
+      y1: 300,
+      x2: 370,
+      y2: 520,
+      plasterRateMultiplier: 1.65,
+    },
+    {
+      id: 'l4-bridge-mid',
+      type: RAIL_ORIENTATION.VERTICAL,
+      x1: 640,
+      y1: 300,
+      x2: 640,
+      y2: 520,
+      plasterRateMultiplier: 1.1,
+    },
+    {
+      id: 'l4-outer-right',
+      type: RAIL_ORIENTATION.VERTICAL,
+      x1: 910,
+      y1: 300,
+      x2: 910,
+      y2: 520,
+      plasterRateMultiplier: 1.65,
+    },
+  ],
+  junctions: [],
+  nodes: [
+    {
+      id: 'l4-pos-upper',
+      charge: NODE_CHARGE.POSITIVE,
+      railId: 'l4-rail-upper',
+      t: 0.16,
+      slotNumber: 1,
+    },
+    {
+      id: 'l4-neg-left',
+      charge: NODE_CHARGE.NEGATIVE,
+      railId: 'l4-outer-left',
+      t: 0.5,
+      slotNumber: 2,
+    },
+    {
+      id: 'l4-pos-lower',
+      charge: NODE_CHARGE.POSITIVE,
+      railId: 'l4-rail-lower',
+      t: 0.84,
+      slotNumber: 3,
+    },
+    {
+      id: 'l4-neg-right',
+      charge: NODE_CHARGE.NEGATIVE,
+      railId: 'l4-outer-right',
+      t: 0.5,
+      slotNumber: 4,
+    },
+  ],
+  platforms: [
+    {
+      id: 'l4-plat-west',
+      label: 'Upper Gallery',
+      anchorX: 256,
+      anchorY: 410,
+      freqRailIds: ['l4-rail-upper'],
+      phaseRailIds: ['l4-outer-left', 'l4-rail-upper'],
+      minBpm: 50,
+      maxBpm: 140,
+      bpmTolerance: 4.0,
+      phaseTolerance: 0.13,
+      lockHoldDuration: 0.4,
+      initialPhase: 0.18,
+    },
+    {
+      id: 'l4-plat-east',
+      label: 'Lower Gallery',
+      anchorX: 1024,
+      anchorY: 410,
+      freqRailIds: ['l4-rail-lower'],
+      phaseRailIds: ['l4-outer-right', 'l4-rail-lower'],
+      minBpm: 50,
+      maxBpm: 140,
+      bpmTolerance: 4.0,
+      phaseTolerance: 0.13,
+      lockHoldDuration: 0.4,
+      initialPhase: 0.65,
+    },
+  ],
+  tutorialCues: [],
+});
+
+/**
  * Campaign level registry populated across Phases 15-21.
  */
 export const CAMPAIGN_LEVELS = [
   LEVEL_1_APPRENTICE_ARCH,
   LEVEL_2_NAVE_SCAFFOLDS,
   LEVEL_3_SPLIT_LANE_VAULTS,
+  LEVEL_4_SHIFTING_CADENCE,
 ];
 
 function projectPointToRailSpec(px, py, rail) {

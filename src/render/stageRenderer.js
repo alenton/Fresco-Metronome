@@ -1,4 +1,5 @@
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH } from '../core/viewport.js';
+import { renderWorkshopHud } from '../ui/hudRenderer.js';
 import { BackgroundRenderer } from './backgroundRenderer.js';
 
 let fallbackBackgroundRenderer = null;
@@ -351,7 +352,10 @@ export function renderPlayingStage(
   {
     elapsed,
     dpr = 1,
-    levelTitle,
+    levelNumber = 1,
+    totalLevels = 7,
+    levelName = "Apprentice's Arch",
+    levelTitle = '',
     playTime,
     buttons,
     hoveredButtonId,
@@ -362,6 +366,7 @@ export function renderPlayingStage(
     plasterSystem = null,
     nodes = [],
     chargeHazard = null,
+    stageSyncProgress = null,
   }
 ) {
   const shake = chargeHazard ? chargeHazard.getShakeOffset() : { x: 0, y: 0 };
@@ -412,62 +417,19 @@ export function renderPlayingStage(
 
   ctx.restore();
 
-  // Top Renaissance workshop header bar (kept steady outside screen-shake).
-  ctx.save();
-  ctx.fillStyle = 'rgba(24, 30, 39, 0.92)';
-  traceChamferRect(ctx, LOGICAL_WIDTH * 0.5, 62, 1176, 56, 10);
-  ctx.fill();
+  const resolvedName =
+    levelName || String(levelTitle).replace(/^level\s+[ivx0-9]+\s*·\s*/i, '');
 
-  ctx.strokeStyle = PALETTE.goldLeaf;
-  ctx.lineWidth = 1.4;
-  traceChamferRect(ctx, LOGICAL_WIDTH * 0.5, 62, 1176, 56, 10);
-  ctx.stroke();
-
-  ctx.textBaseline = 'middle';
-
-  ctx.textAlign = 'left';
-  ctx.fillStyle = PALETTE.goldBright;
-  ctx.font = '600 16px "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif';
-  ctx.fillText(levelTitle.toUpperCase(), 76, 62);
-
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#f2e6cf';
-  ctx.font = '600 15px "Segoe UI", system-ui, -apple-system, sans-serif';
-  ctx.fillText(`ELAPSED  ${formatElapsedClock(playTime)}`, 436, 62);
-
-  // Stage peak lime plaster saturation gauge.
-  const peakSat = plasterSystem ? plasterSystem.getPeakSaturation() : 0;
-  const peakPct = Math.round(peakSat * 100);
-  const meterX = 638;
-  const meterY = 56;
-  const meterW = 166;
-  const meterH = 12;
-
-  ctx.textAlign = 'right';
-  ctx.fillStyle = 'rgba(232, 196, 116, 0.85)';
-  ctx.font = '600 11px "Segoe UI", system-ui, -apple-system, sans-serif';
-  ctx.fillText('PLASTER', meterX - 10, 62);
-
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
-  ctx.fillRect(meterX, meterY, meterW, meterH);
-
-  const barColor =
-    peakSat >= 0.75 ? '#d8553a' : peakSat >= 0.4 ? '#d99e48' : '#e2d2ad';
-  if (peakSat > 0.005) {
-    ctx.fillStyle = barColor;
-    ctx.fillRect(meterX, meterY, meterW * Math.min(1, peakSat), meterH);
-  }
-
-  ctx.strokeStyle = peakSat >= 0.75 ? '#ffae94' : 'rgba(201, 152, 63, 0.75)';
-  ctx.lineWidth = 1.1;
-  ctx.strokeRect(meterX, meterY, meterW, meterH);
-
-  ctx.textAlign = 'left';
-  ctx.fillStyle = peakSat >= 0.75 ? '#ffb396' : '#f2e6cf';
-  ctx.font = '700 13px "Segoe UI", system-ui, -apple-system, sans-serif';
-  ctx.fillText(`${peakPct}%`, meterX + meterW + 10, 62);
-
-  ctx.restore();
+  renderWorkshopHud(ctx, {
+    levelNumber,
+    totalLevels,
+    levelName: resolvedName,
+    playTime,
+    metronome,
+    platforms,
+    plasterSystem,
+    stageSyncProgress,
+  });
 
   drawFooterPlate(
     ctx,

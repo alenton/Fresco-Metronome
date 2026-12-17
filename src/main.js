@@ -53,6 +53,8 @@ class FrescoMetronomeApp {
 
     this.session = {
       levelIndex: 0,
+      totalLevels: 7,
+      levelName: "Apprentice's Arch",
       levelTitle: "Level I · Apprentice's Arch",
       levelSubtitle: 'Synchronize the scaffold to 80 BPM before the lime plaster sets.',
       playTime: 0,
@@ -327,6 +329,9 @@ class FrescoMetronomeApp {
           if (payload && typeof payload.levelIndex === 'number') {
             this.session.levelIndex = payload.levelIndex;
           }
+          if (payload && payload.levelName) {
+            this.session.levelName = payload.levelName;
+          }
           if (payload && payload.levelTitle) {
             this.session.levelTitle = payload.levelTitle;
           }
@@ -402,40 +407,12 @@ class FrescoMetronomeApp {
           this.soundscape.update(dt, maxWarn);
         },
         onRender: (ctx) => {
-          renderPlayingStage(ctx, {
-            elapsed: this._uiElapsed,
-            dpr: this.viewport.dpr,
-            levelTitle: this.session.levelTitle,
-            playTime: this.session.playTime,
-            buttons: this._getButtonsForState(GAME_STATES.PLAYING),
-            hoveredButtonId: this._hoveredButtonId,
-            backgroundRenderer: this.backgroundRenderer,
-            metronome: this.metronome,
-            platforms: this.platforms,
-            railNetwork: this.railNetwork,
-            plasterSystem: this.plasterSystem,
-            nodes: this.nodes,
-            chargeHazard: this.chargeHazard,
-          });
+          renderPlayingStage(ctx, this._buildStageRenderProps(true));
         },
       },
       [GAME_STATES.PAUSED]: {
         onRender: (ctx) => {
-          renderPlayingStage(ctx, {
-            elapsed: this._uiElapsed,
-            dpr: this.viewport.dpr,
-            levelTitle: this.session.levelTitle,
-            playTime: this.session.playTime,
-            buttons: [],
-            hoveredButtonId: null,
-            backgroundRenderer: this.backgroundRenderer,
-            metronome: this.metronome,
-            platforms: this.platforms,
-            railNetwork: this.railNetwork,
-            plasterSystem: this.plasterSystem,
-            nodes: this.nodes,
-            chargeHazard: this.chargeHazard,
-          });
+          renderPlayingStage(ctx, this._buildStageRenderProps(false));
           renderPauseOverlay(ctx, {
             playTime: this.session.playTime,
             buttons: this._getButtonsForState(GAME_STATES.PAUSED),
@@ -448,21 +425,7 @@ class FrescoMetronomeApp {
           this.soundscape.playLevelClear();
         },
         onRender: (ctx) => {
-          renderPlayingStage(ctx, {
-            elapsed: this._uiElapsed,
-            dpr: this.viewport.dpr,
-            levelTitle: this.session.levelTitle,
-            playTime: this.session.playTime,
-            buttons: [],
-            hoveredButtonId: null,
-            backgroundRenderer: this.backgroundRenderer,
-            metronome: this.metronome,
-            platforms: this.platforms,
-            railNetwork: this.railNetwork,
-            plasterSystem: this.plasterSystem,
-            nodes: this.nodes,
-            chargeHazard: this.chargeHazard,
-          });
+          renderPlayingStage(ctx, this._buildStageRenderProps(false));
           renderLevelClearOverlay(ctx, {
             levelTitle: this.session.levelTitle,
             playTime: this.session.playTime,
@@ -478,21 +441,7 @@ class FrescoMetronomeApp {
           }
         },
         onRender: (ctx) => {
-          renderPlayingStage(ctx, {
-            elapsed: this._uiElapsed,
-            dpr: this.viewport.dpr,
-            levelTitle: this.session.levelTitle,
-            playTime: this.session.playTime,
-            buttons: [],
-            hoveredButtonId: null,
-            backgroundRenderer: this.backgroundRenderer,
-            metronome: this.metronome,
-            platforms: this.platforms,
-            railNetwork: this.railNetwork,
-            plasterSystem: this.plasterSystem,
-            nodes: this.nodes,
-            chargeHazard: this.chargeHazard,
-          });
+          renderPlayingStage(ctx, this._buildStageRenderProps(false));
           renderGameOverOverlay(ctx, {
             reason: this.session.failureReason,
             playTime: this.session.playTime,
@@ -501,6 +450,27 @@ class FrescoMetronomeApp {
           });
         },
       },
+    };
+  }
+
+  _buildStageRenderProps(interactive) {
+    return {
+      elapsed: this._uiElapsed,
+      dpr: this.viewport.dpr,
+      levelNumber: this.session.levelIndex + 1,
+      totalLevels: this.session.totalLevels,
+      levelName: this.session.levelName,
+      levelTitle: this.session.levelTitle,
+      playTime: this.session.playTime,
+      buttons: interactive ? this._getButtonsForState(GAME_STATES.PLAYING) : [],
+      hoveredButtonId: interactive ? this._hoveredButtonId : null,
+      backgroundRenderer: this.backgroundRenderer,
+      metronome: this.metronome,
+      platforms: this.platforms,
+      railNetwork: this.railNetwork,
+      plasterSystem: this.plasterSystem,
+      nodes: this.nodes,
+      chargeHazard: this.chargeHazard,
     };
   }
 

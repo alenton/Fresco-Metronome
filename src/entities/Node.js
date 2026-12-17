@@ -85,6 +85,7 @@ export class ChargedNode {
     x = 0,
     y = 0,
     radius = DEFAULT_NODE_RADIUS,
+    slotNumber = null,
     railNetwork = null,
   }) {
     if (!id) {
@@ -98,9 +99,11 @@ export class ChargedNode {
     this.x = x;
     this.y = y;
     this.radius = radius;
+    this.slotNumber = slotNumber;
 
     this.isDragging = false;
     this.isHovered = false;
+    this.isSelected = false;
     this.isLocked = false;
     this.isShortCircuited = false;
     this.resonanceGlow = 0;
@@ -225,6 +228,7 @@ export class ChargedNode {
   resetToHome(railNetwork) {
     this.isDragging = false;
     this.isHovered = false;
+    this.isSelected = false;
     this.isLocked = false;
     this.isShortCircuited = false;
     this.resonanceGlow = 0;
@@ -288,12 +292,24 @@ export class ChargedNode {
     ctx.arc(0, this.isDragging ? 5.5 : 3.5, r + 1.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // 3. Focus selection ring when hovered or dragged.
+    // 3. Keyboard selection reticle & hover/drag focus ring.
+    if (this.isSelected && !this.isDragging) {
+      ctx.save();
+      ctx.strokeStyle = theme.focusRing;
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 6.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
     if (this.isDragging || this.isHovered) {
       ctx.strokeStyle = theme.focusRing;
       ctx.lineWidth = this.isDragging ? 2.2 : 1.5;
       ctx.beginPath();
-      ctx.arc(0, 0, r + 4.5, 0, Math.PI * 2);
+      ctx.arc(0, 0, r + 4, 0, Math.PI * 2);
       ctx.stroke();
     }
 
@@ -339,6 +355,25 @@ export class ChargedNode {
       ctx.arc(0, 0, r + 1.5, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
+    }
+
+    // 9. Compact numeric key slot badge (1-6) for keyboard selection visibility.
+    if (typeof this.slotNumber === 'number' && this.slotNumber >= 1) {
+      const bx = r * 0.78;
+      const by = r * 0.78;
+      ctx.fillStyle = this.isSelected ? theme.focusRing : '#1d242e';
+      ctx.strokeStyle = theme.outline;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(bx, by, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = this.isSelected ? '#1a140d' : '#f2e6cf';
+      ctx.font = '700 10px "Segoe UI", system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(this.slotNumber), bx, by + 0.5);
     }
 
     ctx.restore();

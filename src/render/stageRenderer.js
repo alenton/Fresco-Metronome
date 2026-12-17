@@ -406,7 +406,10 @@ export function renderPlayingStage(
     }
   }
 
-  drawFooterPlate(ctx, 'P or ESC: PAUSE   ·   R: RESTART LEVEL');
+  drawFooterPlate(
+    ctx,
+    'DRAG OR WASD / ARROWS TO SLIDE   ·   TAB / 1-6: SELECT   ·   P: PAUSE   ·   R: RESTART'
+  );
 
   for (const button of buttons) {
     drawCanvasButton(ctx, button, button.id === hoveredButtonId);

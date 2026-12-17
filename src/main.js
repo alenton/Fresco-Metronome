@@ -3,6 +3,7 @@ import { GAME_STATES, GameStateMachine } from './core/stateMachine.js';
 import { CanvasViewport, LOGICAL_WIDTH } from './core/viewport.js';
 import { ChargedNode, NODE_CHARGE } from './entities/Node.js';
 import { RAIL_ORIENTATION, RailNetwork } from './entities/Rail.js';
+import { SlideController } from './input/slideController.js';
 import { BackgroundRenderer } from './render/backgroundRenderer.js';
 import {
   renderGameOverOverlay,
@@ -56,6 +57,7 @@ class FrescoMetronomeApp {
     this._uiElapsed = 0;
     this._hoveredButtonId = null;
     this._pointer = { x: 0, y: 0, inside: false };
+    this._suppressNextClick = false;
 
     this.viewport = new CanvasViewport({
       canvas,
@@ -72,15 +74,27 @@ class FrescoMetronomeApp {
       handlers: this._buildStateHandlers(),
     });
 
+    this.slideController = new SlideController({
+      canvas,
+      viewport: this.viewport,
+      railNetwork: this.railNetwork,
+      nodes: this.nodes,
+      isActive: () => this.stateMachine.state === GAME_STATES.PLAYING,
+    });
+
     this.gameLoop = new GameLoop({
       onFixedUpdate: (dt, simTime) => this._fixedUpdate(dt, simTime),
       onRender: (alpha, frameDt, now) => this._render(alpha, frameDt, now),
     });
 
+    this._boundPointerDown = (e) => this._handlePointerDown(e);
     this._boundPointerMove = (e) => this._handlePointerMove(e);
+    this._boundPointerUp = (e) => this._handlePointerUp(e);
     this._boundPointerLeave = () => this._handlePointerLeave();
     this._boundClick = (e) => this._handleCanvasClick(e);
     this._boundKeyDown = (e) => this._handleKeyDown(e);
+    this._boundKeyUp = (e) => this._handleKeyUp(e);
+    this._boundWindowBlur = () => this.slideController.clearInputState();
     this._boundVisibilityPause = () => this._handleVisibilityAutoPause();
 
     this.viewport.onResize = () => this._render(0, 0, performance.now());
@@ -113,12 +127,18 @@ class FrescoMetronomeApp {
    * Stops the game loop and removes all DOM/viewport listeners.
    */
   destroy() {
+    this.slideController.clearInputState();
     this.gameLoop.destroy();
     this.viewport.destroy();
+    this.canvas.removeEventListener('pointerdown', this._boundPointerDown);
     this.canvas.removeEventListener('pointermove', this._boundPointerMove);
+    this.canvas.removeEventListener('pointerup', this._boundPointerUp);
+    this.canvas.removeEventListener('pointercancel', this._boundPointerUp);
     this.canvas.removeEventListener('pointerleave', this._boundPointerLeave);
     this.canvas.removeEventListener('click', this._boundClick);
     window.removeEventListener('keydown', this._boundKeyDown);
+    window.removeEventListener('keyup', this._boundKeyUp);
+    window.removeEventListener('blur', this._boundWindowBlur);
     document.removeEventListener('visibilitychange', this._boundVisibilityPause);
   }
 
@@ -142,6 +162,7 @@ class FrescoMetronomeApp {
         charge: NODE_CHARGE.POSITIVE,
         railId: 'rail-upper',
         t: 0.26,
+        slotNumber: 1,
         railNetwork,
       }),
       new ChargedNode({
@@ -149,6 +170,7 @@ class FrescoMetronomeApp {
         charge: NODE_CHARGE.NEGATIVE,
         railId: 'rail-middle',
         t: 0.5,
+        slotNumber: 2,
         railNetwork,
       }),
       new ChargedNode({
@@ -156,6 +178,7 @@ class FrescoMetronomeApp {
         charge: NODE_CHARGE.POSITIVE,
         railId: 'rail-lower',
         t: 0.74,
+        slotNumber: 3,
         railNetwork,
       }),
     ];
@@ -184,6 +207,12 @@ class FrescoMetronomeApp {
           this.session.failureReason = '';
           for (const node of this.nodes) {
             node.resetToHome(this.railNetwork);
+          }
+          if (this.slideController) {
+            this.slideController.setLevelData({
+              railNetwork: this.railNetwork,
+              nodes: this.nodes,
+            });
           }
           if (payload && typeof payload.levelIndex === 'number') {
             this.session.levelIndex = payload.levelIndex;
@@ -219,8 +248,12 @@ class FrescoMetronomeApp {
             this.session.playTime = 0;
           }
         },
+        onExit: () => {
+          this.slideController.clearInputState();
+        },
         onUpdate: (dt) => {
           this.session.playTime += dt;
+          this.slideController.update(dt);
         },
         onRender: (ctx) => {
           renderPlayingStage(ctx, {
@@ -460,15 +493,35 @@ class FrescoMetronomeApp {
   }
 
   _attachInput() {
+    this.canvas.addEventListener('pointerdown', this._boundPointerDown);
     this.canvas.addEventListener('pointermove', this._boundPointerMove);
+    this.canvas.addEventListener('pointerup', this._boundPointerUp);
+    this.canvas.addEventListener('pointercancel', this._boundPointerUp);
     this.canvas.addEventListener('pointerleave', this._boundPointerLeave);
     this.canvas.addEventListener('click', this._boundClick);
     window.addEventListener('keydown', this._boundKeyDown);
+    window.addEventListener('keyup', this._boundKeyUp);
+    window.addEventListener('blur', this._boundWindowBlur);
     document.addEventListener('visibilitychange', this._boundVisibilityPause);
+  }
+
+  _handlePointerDown(event) {
+    this._pointer = this.viewport.screenToLogical(event.clientX, event.clientY);
+    const grabbedNode = this.slideController.handlePointerDown(event);
+    this._suppressNextClick = grabbedNode;
+    if (grabbedNode) {
+      this._refreshHoverState();
+    }
   }
 
   _handlePointerMove(event) {
     this._pointer = this.viewport.screenToLogical(event.clientX, event.clientY);
+    this.slideController.handlePointerMove(event);
+    this._refreshHoverState();
+  }
+
+  _handlePointerUp(event) {
+    this.slideController.handlePointerUp(event);
     this._refreshHoverState();
   }
 
@@ -478,13 +531,15 @@ class FrescoMetronomeApp {
     for (const node of this.nodes) {
       node.isHovered = false;
     }
-    this.canvas.style.cursor = 'default';
+    this.canvas.style.cursor = this.slideController.isDragging() ? 'grabbing' : 'default';
   }
 
   _refreshHoverState() {
     const state = this.stateMachine.state;
     const buttons = this._getButtonsForState(state);
-    const match = buttons.find((button) => isPointInsideButton(this._pointer, button));
+    const match = this.slideController.isDragging()
+      ? null
+      : buttons.find((button) => isPointInsideButton(this._pointer, button));
     this._hoveredButtonId = match ? match.id : null;
 
     let hoveredNode = null;
@@ -504,10 +559,22 @@ class FrescoMetronomeApp {
       }
     }
 
-    this.canvas.style.cursor = match || hoveredNode ? 'pointer' : 'default';
+    if (this.slideController.isDragging()) {
+      this.canvas.style.cursor = 'grabbing';
+    } else if (match) {
+      this.canvas.style.cursor = 'pointer';
+    } else if (hoveredNode) {
+      this.canvas.style.cursor = hoveredNode.isLocked ? 'not-allowed' : 'grab';
+    } else {
+      this.canvas.style.cursor = 'default';
+    }
   }
 
   _handleCanvasClick(event) {
+    if (this._suppressNextClick) {
+      this._suppressNextClick = false;
+      return;
+    }
     const point = this.viewport.screenToLogical(event.clientX, event.clientY);
     const buttons = this._getButtonsForState(this.stateMachine.state);
     const match = buttons.find((button) => isPointInsideButton(point, button));
@@ -517,11 +584,16 @@ class FrescoMetronomeApp {
   }
 
   _handleKeyDown(event) {
+    const state = this.stateMachine.state;
+
+    if (state === GAME_STATES.PLAYING && this.slideController.handleKeyDown(event)) {
+      return;
+    }
+
     if (event.repeat) {
       return;
     }
     const { code } = event;
-    const state = this.stateMachine.state;
 
     if (state === GAME_STATES.TITLE) {
       if (code === 'Enter' || code === 'Space') {
@@ -578,6 +650,10 @@ class FrescoMetronomeApp {
         this.transitionTo(GAME_STATES.LEVEL_INTRO);
       }
     }
+  }
+
+  _handleKeyUp(event) {
+    this.slideController.handleKeyUp(event);
   }
 
   _handleVisibilityAutoPause() {
